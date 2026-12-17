@@ -1,0 +1,1 @@
+ALTER TABLE bills ADD COLUMN payment_splits TEXT NOT NULL DEFAULT '';

@@ -1,0 +1,9 @@
+CREATE TABLE void_approvals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  branch_code TEXT NOT NULL DEFAULT '',
+  bill_id INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending',
+  dot_count INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);

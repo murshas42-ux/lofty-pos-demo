@@ -1,0 +1,1 @@
+ALTER TABLE bills ADD COLUMN void_reason TEXT NOT NULL DEFAULT '';
