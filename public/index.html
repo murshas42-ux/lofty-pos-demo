@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- Empty inline icon: stops the browser fetching /favicon.ico, which
+         lives outside the space's routes and fails auth. -->
+    <link rel="icon" href="data:," />
+    <title>Lofty POS</title>
+    
+  <link rel="stylesheet" crossorigin href="./assets/index-crjs5t8k.css"><script type="module" crossorigin src="./assets/index-frnsg4s1.js"></script></head>
+  <body>
+    <div
+      data-generated-space-root=""
+    ></div>
+    <script>
+      // Lofty POS offline bootstrap: pehli baar internet se
+      // khulne par poora POS device cache mein save ho jata hai.
+      // Dobara khulne par internet na ho aur bundle load na ho
+      // to POS usi saved copy se khul jata hai; data/login/menu
+      // device par pehle se hote hain, kaam queue mein save
+      // hokar internet aate hi sync ho jata hai.
+      setTimeout(function () {
+        if (window.__loftyPosMounted) return;
+        if (!("caches" in window)) return;
+        var script = document.querySelector('script[src*="assets/"]');
+        var style = document.querySelector('link[rel="stylesheet"]');
+        // Bug check 2026-12-17: this bootstrap opened the old
+        // "lofty-pos-shell-v3" cache while the POS now saves
+        // its device copy in "lofty-pos-shell-v4" (and deletes
+        // the old one), so an offline reopen found nothing.
+        // caches.match searches every device cache, so the
+        // saved copy is found whatever its version name is.
+        Promise.resolve().then(function () {
+          var cache = caches;
+          var jobs = [];
+          if (style && style.href) {
+            jobs.push(
+              cache.match(style.href, { ignoreSearch: true }).then(function (res) {
+                if (!res) return;
+                return res.text().then(function (css) {
+                  var el = document.createElement("style");
+                  el.textContent = css;
+                  document.head.appendChild(el);
+                });
+              })
+            );
+          }
+          return Promise.all(jobs).then(function () {
+            if (!script || !script.src) return;
+            return cache
+              .match(script.src, { ignoreSearch: true })
+              .then(function (res) {
+                if (!res || window.__loftyPosMounted) return;
+                return res.text().then(function (code) {
+                  var url = URL.createObjectURL(
+                    new Blob([code], { type: "text/javascript" })
+                  );
+                  var el = document.createElement("script");
+                  el.type = "module";
+                  el.src = url;
+                  document.body.appendChild(el);
+                });
+              });
+          });
+        }).catch(function () {});
+      }, 4000);
+    </script>
+  </body>
+</html>
