@@ -25,6 +25,30 @@ const sqlite = new Database(dbPath);
 sqlite.pragma("journal_mode = WAL");
 const db = drizzle(sqlite, { schema });
 
+// The actions were written against the Muse runtime database,
+// which offers D1-style db.batch([...]): several queries saved
+// in ONE transaction, results returned in order. Punching a
+// bill uses it (bill + lines together). better-sqlite3 has no
+// batch, so without this every Take Payment failed live with
+// "db.batch is not a function". Run the queries synchronously
+// inside one SQLite transaction on the same connection — same
+// atomicity, same result order. Queries that return rows
+// (SELECT / ... RETURNING) read with .all(); plain writes use
+// .run() (.all() throws on statements that return no data).
+(db as any).batch = async (queries: any[]) => {
+  const runAll = sqlite.transaction((qs: any[]) =>
+    qs.map((q) => {
+      const sqlText = String(q.toSQL?.().sql ?? "")
+        .trim()
+        .toLowerCase();
+      const returnsRows =
+        sqlText.startsWith("select") || sqlText.includes(" returning");
+      return returnsRows ? q.all() : q.run();
+    }),
+  );
+  return runAll(queries);
+};
+
 async function migrate() {
   sqlite.exec(
     "CREATE TABLE IF NOT EXISTS _applied_migrations (name TEXT PRIMARY KEY)",
