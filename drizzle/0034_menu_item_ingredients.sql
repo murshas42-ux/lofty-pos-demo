@@ -1,0 +1,1 @@
+ALTER TABLE items ADD COLUMN ingredients TEXT NOT NULL DEFAULT '';

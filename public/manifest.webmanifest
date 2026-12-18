@@ -1,0 +1,43 @@
+{
+  "background_color": "#03130b",
+  "categories": [
+    "business",
+    "productivity"
+  ],
+  "description": "Lofty Donuts point of sale: punching, Cash In / Cash Out, Running Orders and branch dashboards.",
+  "dir": "ltr",
+  "display": "fullscreen",
+  "display_override": [
+    "fullscreen",
+    "standalone",
+    "minimal-ui"
+  ],
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "192x192",
+      "src": "assets/icon-192.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "assets/icon-512.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "maskable",
+      "sizes": "512x512",
+      "src": "assets/icon-maskable-512.png",
+      "type": "image/png"
+    }
+  ],
+  "id": "./",
+  "lang": "en",
+  "name": "Lofty POS",
+  "orientation": "any",
+  "scope": "./",
+  "short_name": "Lofty POS",
+  "start_url": "./",
+  "theme_color": "#03130b"
+}

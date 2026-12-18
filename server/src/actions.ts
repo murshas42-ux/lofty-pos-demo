@@ -23,12 +23,39 @@ const categorySchema = z.object({
   name: z.string(),
 });
 
+// Branch-facing menu item (getState, punching screen). No
+// ingredients here on purpose (owner order 2026-12-18):
+// ingredients are Owner/Manager only and are never sent to a
+// branch login, so they cannot show on punching tiles, the
+// order panel, Take Payment or any bill/receipt.
 const itemSchema = z.object({
   id: z.number(),
   categoryId: z.number().nullable(),
   name: z.string(),
   priceFils: z.number(),
   active: z.boolean(),
+});
+
+// One structured recipe row (owner order 2026-12-18): an
+// ingredient and how much of it goes into ONE menu item, e.g.
+// Coffee 20 g in a Hot V60. quantityMilli is quantity x 1000.
+const recipeUnitSchema = z.enum(["g", "kg", "ml", "litre", "pcs"]);
+const recipeRowSchema = z.object({
+  name: z.string(),
+  quantityMilli: z.number(),
+  unit: recipeUnitSchema,
+});
+type RecipeUnit = z.infer<typeof recipeUnitSchema>;
+
+// Owner/Manager Menu item: the same item plus the ingredients
+// the manager wrote for it (empty until written) and its
+// structured recipe rows (empty until the manager saves a
+// recipe). Only getManagerMenu returns this shape, behind
+// requireManager — Accounts and Store Keeper never receive
+// it either.
+const managerItemSchema = itemSchema.extend({
+  ingredients: z.string(),
+  recipe: z.array(recipeRowSchema),
 });
 
 const billLineSchema = z.object({
@@ -222,11 +249,12 @@ function withDemoBranchPhone(branch: Branch): Branch {
   return { ...branch, phone: demoPhoneForBillBase(branch.billBase) };
 }
 
-// Lofty branches: the original 11 from the Lofty website, plus
-// any new shop/branch the manager adds in Shop Settings (owner
-// rule 2026-12-16). The full branch list is stored in settings
-// as branchesJson once the manager adds, edits, closes or deletes
-// a branch; until then the original 11 below are the list. A new
+// Lofty branches: the 12 branches (original 11 from the Lofty
+// website plus University of Bahrain), plus any new shop/branch
+// the manager adds in Shop Settings (owner rule 2026-12-16).
+// The full branch list is stored in settings as branchesJson
+// once the manager adds, edits, closes or deletes a branch;
+// until then the 12 below are the list. A new
 // branch gets the next bill series by itself (1200001 after
 // 1100001, and so on), the same menu, its own demo login until
 // the manager sets its real Gmail/phone/password in Branch
@@ -260,6 +288,7 @@ const DEFAULT_BRANCHES: Branch[] = [
   { name: "Al Hidd", code: "HID", billBase: 900001, addr: "111 Avenue 16, Al Hidd, Block 111", phone: "+973 3100 0009", area: "Al Hidd", active: true },
   { name: "Salman City", code: "SLC", billBase: 1000001, addr: "Building 696M Shop 1, Road 8108, Block 581, Salman City", phone: "+973 3100 0010", area: "Salman City", active: true },
   { name: "Hamad Town", code: "HAM", billBase: 1100001, addr: "Block 1038,Road 3876,Building 3458,Shop 22", phone: "+973 3100 0011", area: "Hamad Town", active: true },
+  { name: "University of Bahrain", code: "UNI", billBase: 1200001, addr: "University of Bahrain", phone: "+973 3100 0012", area: "University of Bahrain", active: true },
 ];
 
 const branchSchema = z.object({
@@ -509,23 +538,6 @@ async function saveSetting(
     .values({ key, value })
     .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
 }
-// Branch Logout code ON/OFF (owner rule 2026-12-17, later same
-// day): "logout mein manager kisi bhi time code laga bhi sake
-// aur hata bhi sake, ON/OFF ka option rakho". The switch lives
-// in Owner/Manager My Account (Branch Logout card) and only the
-// manager touches it. ON (the default — the logout sheet has
-// asked for the manager password since earlier today, and that
-// stays until the manager changes it): pressing Logout at the
-// branch opens the Manager Password / Dashboard / Back sheet,
-// and the manager password or the separate Branch Logout code
-// (set / changed / removed any time in My Account Approval
-// Codes) logs the branch out. OFF: the worker presses Logout
-// and logs out straight away, no password, no sheet. The
-// setting rides on every shift answer, so the branch device
-// knows it online and offline alike.
-async function branchLogoutCodeRequired(ctx: Ctx): Promise<boolean> {
-  return (await storedSetting(ctx, "branchLogoutCode")) !== "off";
-}
 // Checks a Gmail / phone pair the manager is setting: at least one
 // of the two, a real-looking Gmail, a real-looking phone number.
 // Returns the cleaned pair to store (phone shown as +973 XXXX XXXX
@@ -583,11 +595,10 @@ async function requireBranch(
       "This branch is closed. Login is off for this branch — the manager can open it again in Shop Settings.",
     );
   }
-  const stored = await storedPasswordHash(ctx, branch);
-  const valid =
-    token === (await sessionToken(ctx, branch)) ||
-    (!stored && token === (await demoSessionToken(branch)));
-  if (!valid) {
+  // Security system (owner order 2026-12-18): a real server
+  // session for this branch, or a pre-security saved login
+  // until this branch's first fresh login.
+  if (!(await branchAuthKind(ctx, branch, token))) {
     throw new Error("Branch login has expired. Log in again.");
   }
   return branch;
@@ -608,6 +619,129 @@ async function billWithLines(ctx: Ctx, billId: number) {
     .where(eq(schema.billLines.billId, billId))
     .orderBy(asc(schema.billLines.id));
   return toBill(bill, lines);
+}
+
+// Ingredient usage accounting (owner order 2026-12-18): a
+// recipe quantity in its written unit -> base unit milli
+// (g x 1000 for mass, ml x 1000 for volume, pcs x 1000), so
+// 20 g and 0.02 kg both become 20000 and add together.
+function recipeBaseMilli(
+  quantityMilli: number,
+  unit: RecipeUnit,
+): { baseUnit: "g" | "ml" | "pcs"; baseMilli: number } {
+  if (unit === "kg") return { baseUnit: "g", baseMilli: quantityMilli * 1000 };
+  if (unit === "litre")
+    return { baseUnit: "ml", baseMilli: quantityMilli * 1000 };
+  if (unit === "ml") return { baseUnit: "ml", baseMilli: quantityMilli };
+  if (unit === "pcs") return { baseUnit: "pcs", baseMilli: quantityMilli };
+  return { baseUnit: "g", baseMilli: quantityMilli };
+}
+
+// Snapshot a settled bill's ingredient usage: each sold item's
+// recipe (as it stands at settle time) x quantity sold, copied
+// onto bill_ingredient_usage so later recipe edits never
+// rewrite history. Runs once per bill — a duplicate offline
+// sync finds the rows already there and adds nothing, and a
+// split payment is still one bill, counted once. Lines carry
+// the menu item id; older lines (item_id 0) match by name,
+// ignoring Make It Yours choices in brackets.
+async function snapshotIngredientUsage(
+  ctx: Ctx,
+  billId: number,
+  branchCode: string,
+): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  const existing = await db
+    .select({ id: schema.billIngredientUsage.id })
+    .from(schema.billIngredientUsage)
+    .where(eq(schema.billIngredientUsage.billId, billId))
+    .limit(1);
+  if (existing[0]) return;
+  const lines = await db
+    .select()
+    .from(schema.billLines)
+    .where(eq(schema.billLines.billId, billId));
+  if (lines.length === 0) return;
+  const recipes = await db
+    .select()
+    .from(schema.itemIngredients)
+    .orderBy(
+      asc(schema.itemIngredients.itemId),
+      asc(schema.itemIngredients.sort),
+      asc(schema.itemIngredients.id),
+    );
+  if (recipes.length === 0) return;
+  const recipeByItem = new Map<number, typeof recipes>();
+  for (const row of recipes) {
+    const list = recipeByItem.get(row.itemId) ?? [];
+    list.push(row);
+    recipeByItem.set(row.itemId, list);
+  }
+  const items = await db.select().from(schema.items);
+  const itemById = new Map(items.map((i) => [i.id, i]));
+  const resolveItem = (line: LineRow) => {
+    if (line.itemId > 0 && itemById.has(line.itemId))
+      return itemById.get(line.itemId);
+    const baseName = line.name.split(" (")[0]?.trim().toLowerCase() ?? "";
+    const matches = items.filter(
+      (i) => i.name.trim().toLowerCase() === baseName,
+    );
+    // Same name in two categories: the one with a recipe is
+    // the one the manager is accounting for.
+    return matches.find((i) => recipeByItem.has(i.id)) ?? matches[0];
+  };
+  type UsageAgg = {
+    itemId: number;
+    itemName: string;
+    ingredientName: string;
+    baseUnit: "g" | "ml" | "pcs";
+    usageBaseMilli: number;
+  };
+  const agg = new Map<string, UsageAgg>();
+  for (const line of lines) {
+    const item = resolveItem(line);
+    if (!item) continue;
+    const recipe = recipeByItem.get(item.id);
+    if (!recipe || line.qty <= 0) continue;
+    for (const row of recipe) {
+      if (row.quantityMilli <= 0 || !row.name.trim()) continue;
+      const { baseUnit, baseMilli } = recipeBaseMilli(
+        row.quantityMilli,
+        row.unit,
+      );
+      const key = `${item.id}|${row.name.trim().toLowerCase()}|${baseUnit}`;
+      const current = agg.get(key) ?? {
+        itemId: item.id,
+        itemName: item.name,
+        ingredientName: row.name.trim(),
+        baseUnit,
+        usageBaseMilli: 0,
+      };
+      current.usageBaseMilli += baseMilli * line.qty;
+      agg.set(key, current);
+    }
+  }
+  // Sold quantity per item, counted once from the bill lines
+  // (an item listing the same ingredient twice still sold
+  // each unit once).
+  const qtyByItem = new Map<number, number>();
+  for (const line of lines) {
+    const item = resolveItem(line);
+    if (item) qtyByItem.set(item.id, (qtyByItem.get(item.id) ?? 0) + line.qty);
+  }
+  const rows = [...agg.values()].map((row) => ({
+    billId,
+    branchCode,
+    itemId: row.itemId,
+    itemName: row.itemName,
+    itemQty: qtyByItem.get(row.itemId) ?? 0,
+    ingredientName: row.ingredientName,
+    baseUnit: row.baseUnit,
+    usageBaseMilli: row.usageBaseMilli,
+  }));
+  if (rows.length > 0) {
+    await db.insert(schema.billIngredientUsage).values(rows);
+  }
 }
 
 // Bahrain is UTC+3 year-round; day boundaries use that offset.
@@ -763,11 +897,6 @@ const shiftStatusSchema = z.object({
   // answer was missed (owner retest 2026-12-17: PIN still stuck
   // on Checking — the hash must reach the device on every path).
   pinHash: z.string(),
-  // Branch Logout code ON/OFF (manager switch in My Account):
-  // true = pressing Logout opens the Manager Password sheet,
-  // false = the worker logs out straight away. Rides on every
-  // shift answer so the device copy stays fresh for offline.
-  logoutCodeRequired: z.boolean(),
 });
 type ShiftStatus = z.infer<typeof shiftStatusSchema>;
 
@@ -779,8 +908,7 @@ async function loadShiftStatus(
   // Independent reads go together, never one after another —
   // this runs on every branch screen and for every branch on
   // the Owner/Manager dashboard (smooth fix 2026-12-17).
-  const [lastInRows, lastOutRows, pinHash, logoutCodeRequired] =
-    await Promise.all([
+  const [lastInRows, lastOutRows, pinHash] = await Promise.all([
     db
       .select()
       .from(schema.cashMovements)
@@ -798,9 +926,8 @@ async function loadShiftStatus(
       .where(eq(schema.cashSummaries.branchCode, branch.code))
       .orderBy(desc(schema.cashSummaries.id))
       .limit(1),
-      workerPinHash(ctx, branch),
-      branchLogoutCodeRequired(ctx),
-    ]);
+    workerPinHash(ctx, branch),
+  ]);
   const lastIn = lastInRows[0];
   const lastOut = lastOutRows[0];
   // The one and only shift test: a Cash In after the last Cash Out
@@ -842,7 +969,6 @@ async function loadShiftStatus(
     shiftSalesFils,
     shiftBills,
     pinHash,
-    logoutCodeRequired,
   };
 }
 
@@ -946,6 +1072,32 @@ async function shiftWasOpenAt(
     !lastOutBefore ||
     lastIn.createdAt.getTime() > lastOutBefore.createdAt.getTime()
   );
+}
+
+// Offline short/over Cash Out stamp check (bug fix
+// 2026-12-18): the device-queue stamp alone is not proof the
+// entry was really queued offline, so before it can save
+// without manager pre-approval the stamp must at least be
+// plausible — a real date, not in the future, not older
+// than 72 hours, and inside an open shift for this branch
+// (Cash In before it, no Cash Out between). An implausible
+// stamp falls back to the normal manager-code path. A valid
+// branch session can still forge a fresh plausible stamp;
+// that residual risk is covered by the mandatory branch
+// reason, manager review record, bell notification and
+// security audit event on every offline short/over save.
+async function plausibleOfflineCashOutStamp(
+  ctx: Ctx,
+  branch: Branch,
+  value: string,
+): Promise<boolean> {
+  if (!value) return false;
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) return false;
+  const now = Date.now();
+  if (at.getTime() > now + 2 * 60 * 1000) return false;
+  if (at.getTime() < now - 72 * 60 * 60 * 1000) return false;
+  return shiftWasOpenAt(ctx, branch, at);
 }
 
 async function requireCashInForEntry(
@@ -1078,6 +1230,38 @@ async function checkManagerPassword(
   return given === (await effectiveManagerPasswordHash(ctx));
 }
 
+// Clear Notifications password (owner order 2026-12-18): pehle
+// Clear Notifications manager login password hi verify karta
+// tha aur My Account mein is naam ka koi option nahi tha —
+// owner ko password mila hi nahi. Ab Owner/Manager My Account
+// mein saaf "Clear Notifications Password" option hai: wahan
+// set/change/remove hota hai (current manager password
+// lazmi), sirf hash save hota hai. Jab tak alag password set
+// nahi, maujooda manager password (demo lofty-manager jab tak
+// real login set nahi) hi Clear Notifications par chalta hai,
+// taake purana tareeqa na toote; alag password set hote hi
+// sirf wohi chalta hai, manager password fail ho jata hai.
+// Branch, Accounts aur Store Keeper isay dekh/change nahi kar
+// sakte — sirf Owner/Manager (requireManager har action mein).
+async function storedClearNotificationsPasswordHash(
+  ctx: Ctx,
+): Promise<string | null> {
+  const value = await storedSetting(ctx, "clearNotificationsPassword");
+  return value || null;
+}
+async function checkClearNotificationsPassword(
+  ctx: Ctx,
+  password: string,
+): Promise<boolean> {
+  if (!password) return false;
+  const stored = await storedClearNotificationsPasswordHash(ctx);
+  if (!stored) return checkManagerPassword(ctx, password);
+  const given = await sha256(
+    `lofty-pos:clear-notifications-password:${password}`,
+  );
+  return given === stored;
+}
+
 // Owner/Manager session token, derived from the manager password
 // hash like branch sessions: creating or changing the real manager
 // password ends old (and demo) manager sessions. Completely
@@ -1088,7 +1272,7 @@ async function managerSessionToken(ctx: Ctx): Promise<string> {
 }
 
 async function requireManager(ctx: Ctx, token: string): Promise<void> {
-  if (!token || token !== (await managerSessionToken(ctx))) {
+  if (!(await managerAuthKind(ctx, token))) {
     throw new Error("Manager login has expired. Log in again.");
   }
 }
@@ -1097,7 +1281,9 @@ async function requireManager(ctx: Ctx, token: string): Promise<void> {
 // the accounts person, outside branch and Owner/Manager login,
 // with only the finance work in its own dashboard — Overview,
 // Payments, Expenses, Refunds (status), Profit, VAT, Bills,
-// Cash Out Bills and Suppliers balance due. The manager sets the
+// Cash In Details, Cash Received, Cash Out Bills (read-only
+// cash reports, owner order 2026-12-18) and Suppliers balance
+// due. The manager sets the
 // real Accounts Gmail/phone + password in My Account (Accounts
 // Login); until then the demo login above opens it for checking
 // and setting the real login ends the demo. The Accounts session
@@ -1135,7 +1321,7 @@ async function accountsSessionToken(ctx: Ctx): Promise<string> {
   return sha256(`lofty-accounts-session:${hash}`);
 }
 async function requireAccounts(ctx: Ctx, token: string): Promise<void> {
-  if (!token || token !== (await accountsSessionToken(ctx))) {
+  if (!(await accountsAuthKind(ctx, token))) {
     throw new Error("Accounts login has expired. Log in again.");
   }
 }
@@ -1144,9 +1330,8 @@ async function requireAccounts(ctx: Ctx, token: string): Promise<void> {
 // exactly what the Owner/Manager sees — never double counted.
 async function requireFinance(ctx: Ctx, token: string): Promise<void> {
   if (
-    token &&
-    (token === (await managerSessionToken(ctx)) ||
-      token === (await accountsSessionToken(ctx)))
+    (await managerAuthKind(ctx, token)) ||
+    (await accountsAuthKind(ctx, token))
   ) {
     return;
   }
@@ -1196,10 +1381,10 @@ async function storeSessionToken(ctx: Ctx): Promise<string> {
   return sha256(`lofty-store-session:${hash}`);
 }
 async function isStoreToken(ctx: Ctx, token: string): Promise<boolean> {
-  return !!token && token === (await storeSessionToken(ctx));
+  return (await storeAuthKind(ctx, token)) !== null;
 }
 async function isManagerToken(ctx: Ctx, token: string): Promise<boolean> {
-  return !!token && token === (await managerSessionToken(ctx));
+  return (await managerAuthKind(ctx, token)) !== null;
 }
 async function requireStore(ctx: Ctx, token: string): Promise<void> {
   if (!(await isStoreToken(ctx, token))) {
@@ -1231,6 +1416,601 @@ async function requireStoreOrFinance(
   await requireFinance(ctx, token);
 }
 
+// ---- Security system (owner order 2026-12-18) ----
+// Owner/Manager Settings > Security: the same protection the
+// top POS / websites use, working for real —
+// 1. Login Protection: repeated wrong passwords lock that
+//    login on the server for a time (even the correct
+//    password is refused while locked, with the waiting time
+//    shown); a successful login clears the counter. Wrong
+//    Gmail/phone and wrong password always get the same plain
+//    error, so nothing tells which part was wrong.
+// 2. Security Events: an audit log of logins, logouts,
+//    password/code/PIN changes, Clear Notifications,
+//    approvals, Void Bill, Cancel, Cash Out short/over,
+//    refunds and menu changes. Only Owner/Manager reads it;
+//    no role can edit or delete an event (no such action).
+// 3. Session Security: every login is a real server session
+//    (random token, only its hash stored) with an expiry;
+//    Owner/Manager sees active sessions and can revoke one or
+//    logout all other devices; an auto-lock setting ends an
+//    idle Owner/Manager session.
+// 4. Two-Factor Authentication: authenticator-app code
+//    (TOTP) for Owner/Manager login, OFF until the manager
+//    turns it on with the current password + a correct code.
+// 5. Password Policy: a newly set password/code/PIN that is
+//    weak is refused with the reason; existing demo logins
+//    keep working for checking until real ones are set.
+// Passwords were already stored hashed (SHA-256 with a
+// per-role prefix; worker PIN iterated 10,000 rounds) — never
+// plain text — and that stays. Branch, Accounts and Store
+// Keeper never see Security and their tokens are refused by
+// every security action server-side (requireManager).
+type SecurityRole = "manager" | "accounts" | "store" | "branch";
+const SECURITY_ROLE_LABELS: Record<SecurityRole, string> = {
+  manager: "Owner / Manager",
+  accounts: "Accounts",
+  store: "Store Keeper",
+  branch: "Branch",
+};
+const LOGIN_MAX_FAILURES = 5;
+const LOGIN_LOCK_MINUTES = 15;
+const SESSION_TTL_MS: Record<SecurityRole, number> = {
+  manager: 12 * 60 * 60 * 1000,
+  accounts: 12 * 60 * 60 * 1000,
+  store: 12 * 60 * 60 * 1000,
+  branch: 30 * 24 * 60 * 60 * 1000,
+};
+
+async function logSecurityEvent(
+  ctx: Ctx,
+  event: {
+    kind: string;
+    role: SecurityRole | "";
+    branchCode?: string;
+    title: string;
+    detail?: string;
+  },
+): Promise<void> {
+  try {
+    const db = ctx.db<typeof schema>();
+    await db.insert(schema.securityEvents).values({
+      kind: event.kind,
+      role: event.role,
+      branchCode: event.branchCode ?? "",
+      title: event.title.slice(0, 160),
+      detail: (event.detail ?? "").slice(0, 400),
+    });
+  } catch {
+    /* the audit log must never stop the real work */
+  }
+}
+
+// The Gmail/phone as typed is never stored whole in the audit
+// log: m***@lofty.demo / ***001 is enough to see which login
+// was tried.
+function maskIdentifier(identifier: string): string {
+  const id = identifier.trim();
+  if (!id) return "";
+  if (id.includes("@")) {
+    const [name = "", domain = ""] = id.split("@");
+    return `${name.slice(0, 1)}***@${domain}`;
+  }
+  const digits = id.replace(/\D/g, "");
+  return digits.length >= 3 ? `***${digits.slice(-3)}` : "***";
+}
+
+async function securitySetting(ctx: Ctx, key: string): Promise<string> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.securityState)
+    .where(eq(schema.securityState.key, key))
+    .limit(1);
+  return rows[0]?.value ?? "";
+}
+
+async function saveSecuritySetting(
+  ctx: Ctx,
+  key: string,
+  value: string,
+): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  if (!value) {
+    await db
+      .delete(schema.securityState)
+      .where(eq(schema.securityState.key, key));
+    return;
+  }
+  await db
+    .insert(schema.securityState)
+    .values({ key, value })
+    .onConflictDoUpdate({ target: schema.securityState.key, set: { value } });
+}
+
+// Auto-lock minutes for the Owner/Manager session: 0 = Never
+// (the starting setting, so checking is never interrupted
+// until the manager chooses a time in Security).
+async function managerAutoLockMinutes(ctx: Ctx): Promise<number> {
+  const raw = Number(await securitySetting(ctx, "autoLockMinutes"));
+  return [1, 5, 15, 30].includes(raw) ? raw : 0;
+}
+
+async function managerTwoFactorEnabled(ctx: Ctx): Promise<boolean> {
+  return (await securitySetting(ctx, "totpEnabled")) === "1";
+}
+
+// ---- Login protection (rate-limit / lockout) ----
+function loginAttemptKey(role: SecurityRole, branchCode = ""): string {
+  return role === "branch" ? `branch:${branchCode}` : role;
+}
+
+async function loginLockRemainingMs(
+  ctx: Ctx,
+  key: string,
+): Promise<number> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.loginAttempts)
+    .where(eq(schema.loginAttempts.attemptKey, key))
+    .limit(1);
+  const lockedUntil = rows[0]?.lockedUntil;
+  if (!lockedUntil) return 0;
+  return Math.max(0, lockedUntil.getTime() - Date.now());
+}
+
+function loginLockedMessage(remainingMs: number): string {
+  const minutes = Math.max(1, Math.ceil(remainingMs / 60000));
+  return `Too many wrong attempts. Login is locked for security — try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;
+}
+
+async function requireLoginNotLocked(
+  ctx: Ctx,
+  key: string,
+): Promise<void> {
+  const remaining = await loginLockRemainingMs(ctx, key);
+  if (remaining > 0) throw new Error(loginLockedMessage(remaining));
+}
+
+// One wrong login: counter +1, audit event, and at the limit
+// the login locks. Returns the lock time left (0 = not
+// locked yet) so the login screen can show the waiting time
+// on the attempt that triggered the lock.
+async function recordLoginFailure(
+  ctx: Ctx,
+  args: {
+    role: SecurityRole;
+    branchCode?: string;
+    branchName?: string;
+    identifier: string;
+    twoFactor?: boolean;
+  },
+): Promise<number> {
+  const key = loginAttemptKey(args.role, args.branchCode ?? "");
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.loginAttempts)
+    .where(eq(schema.loginAttempts.attemptKey, key))
+    .limit(1);
+  const now = new Date();
+  const failures = (rows[0]?.failures ?? 0) + 1;
+  const locksNow = failures >= LOGIN_MAX_FAILURES;
+  const lockedUntil = locksNow
+    ? new Date(now.getTime() + LOGIN_LOCK_MINUTES * 60000)
+    : (rows[0]?.lockedUntil ?? null);
+  const values = {
+    attemptKey: key,
+    failures: locksNow ? 0 : failures,
+    lockedUntil,
+    lastFailedAt: now,
+    updatedAt: now,
+  };
+  await db
+    .insert(schema.loginAttempts)
+    .values(values)
+    .onConflictDoUpdate({
+      target: schema.loginAttempts.attemptKey,
+      set: values,
+    });
+  const where = args.branchName
+    ? `Lofty ${args.branchName} Branch`
+    : SECURITY_ROLE_LABELS[args.role];
+  await logSecurityEvent(ctx, {
+    kind: "login_failed",
+    role: args.role,
+    branchCode: args.branchCode ?? "",
+    title: `Failed ${where} login`,
+    detail: args.twoFactor
+      ? `Wrong two-factor code · ${maskIdentifier(args.identifier)}`
+      : `Wrong Gmail / phone or password · ${maskIdentifier(args.identifier)}`,
+  });
+  if (locksNow) {
+    await logSecurityEvent(ctx, {
+      kind: "login_locked",
+      role: args.role,
+      branchCode: args.branchCode ?? "",
+      title: `${where} login locked`,
+      detail: `${LOGIN_MAX_FAILURES} wrong attempts — login locked for ${LOGIN_LOCK_MINUTES} minutes.`,
+    });
+    return LOGIN_LOCK_MINUTES * 60000;
+  }
+  return 0;
+}
+
+async function recordLoginSuccess(
+  ctx: Ctx,
+  role: SecurityRole,
+  branchCode = "",
+): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  await db
+    .delete(schema.loginAttempts)
+    .where(
+      eq(schema.loginAttempts.attemptKey, loginAttemptKey(role, branchCode)),
+    );
+}
+
+// ---- Server sessions ----
+type AuthSessionRow = typeof schema.authSessions.$inferSelect;
+
+function randomHex(bytes: number): string {
+  const buf = new Uint8Array(bytes);
+  crypto.getRandomValues(buf);
+  return [...buf].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function createAuthSession(
+  ctx: Ctx,
+  role: SecurityRole,
+  branchCode: string,
+  device: string,
+): Promise<string> {
+  const token = `s1.${randomHex(32)}`;
+  const now = new Date();
+  const db = ctx.db<typeof schema>();
+  await db.insert(schema.authSessions).values({
+    tokenHash: await sha256(`lofty-session-token:${token}`),
+    role,
+    branchCode,
+    device: device.trim().slice(0, 80),
+    createdAt: now,
+    lastSeenAt: now,
+    lastActiveAt: now,
+    expiresAt: new Date(now.getTime() + SESSION_TTL_MS[role]),
+  });
+  return token;
+}
+
+// The live session behind a token, or null. Revoked and
+// expired sessions are dead; an idle Owner/Manager session
+// past the auto-lock time is ended here on the server, so
+// polling alone never keeps it alive — only real user touch
+// (touchManagerSession) moves last_active_at.
+async function findAuthSession(
+  ctx: Ctx,
+  token: string,
+): Promise<AuthSessionRow | null> {
+  if (!token || !token.startsWith("s1.")) return null;
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.authSessions)
+    .where(
+      eq(
+        schema.authSessions.tokenHash,
+        await sha256(`lofty-session-token:${token}`),
+      ),
+    )
+    .limit(1);
+  const row = rows[0];
+  if (!row || row.revokedAt) return null;
+  const now = new Date();
+  if (row.expiresAt.getTime() <= now.getTime()) return null;
+  if (row.role === "manager") {
+    const autoLock = await managerAutoLockMinutes(ctx);
+    if (
+      autoLock > 0 &&
+      now.getTime() - row.lastActiveAt.getTime() > autoLock * 60000
+    ) {
+      await db
+        .update(schema.authSessions)
+        .set({ revokedAt: now })
+        .where(eq(schema.authSessions.id, row.id));
+      await logSecurityEvent(ctx, {
+        kind: "session_locked",
+        role: "manager",
+        title: "Owner / Manager session auto-locked",
+        detail: `No use for ${autoLock} minute${autoLock === 1 ? "" : "s"} — login is required again.`,
+      });
+      return null;
+    }
+  }
+  if (now.getTime() - row.lastSeenAt.getTime() > 60000) {
+    await db
+      .update(schema.authSessions)
+      .set({ lastSeenAt: now })
+      .where(eq(schema.authSessions.id, row.id));
+    row.lastSeenAt = now;
+  }
+  return row;
+}
+
+async function hasAuthSessions(
+  ctx: Ctx,
+  role: SecurityRole,
+  branchCode = "",
+): Promise<boolean> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select({ id: schema.authSessions.id })
+    .from(schema.authSessions)
+    .where(
+      and(
+        eq(schema.authSessions.role, role),
+        eq(schema.authSessions.branchCode, branchCode),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
+async function revokeSessions(
+  ctx: Ctx,
+  filter: { role?: SecurityRole; branchCode?: string; exceptId?: number },
+): Promise<number> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.authSessions);
+  const now = new Date();
+  let count = 0;
+  for (const row of rows) {
+    if (row.revokedAt) continue;
+    if (filter.role && row.role !== filter.role) continue;
+    if (
+      filter.branchCode !== undefined &&
+      row.branchCode !== filter.branchCode
+    )
+      continue;
+    if (filter.exceptId && row.id === filter.exceptId) continue;
+    await db
+      .update(schema.authSessions)
+      .set({ revokedAt: now })
+      .where(eq(schema.authSessions.id, row.id));
+    count += 1;
+  }
+  return count;
+}
+
+// A login saved on a device before this security system
+// (token derived from the password hash) keeps working only
+// until the first fresh login for that role/branch — then
+// only real server sessions work, so revoke / logout-all /
+// expiry always hold. Nobody is thrown out mid-checking.
+async function managerAuthKind(
+  ctx: Ctx,
+  token: string,
+): Promise<"session" | "legacy" | null> {
+  const session = await findAuthSession(ctx, token);
+  if (session?.role === "manager") return "session";
+  if (
+    token &&
+    token === (await managerSessionToken(ctx)) &&
+    !(await hasAuthSessions(ctx, "manager"))
+  )
+    return "legacy";
+  return null;
+}
+
+async function accountsAuthKind(
+  ctx: Ctx,
+  token: string,
+): Promise<"session" | "legacy" | null> {
+  const session = await findAuthSession(ctx, token);
+  if (session?.role === "accounts") return "session";
+  if (
+    token &&
+    token === (await accountsSessionToken(ctx)) &&
+    !(await hasAuthSessions(ctx, "accounts"))
+  )
+    return "legacy";
+  return null;
+}
+
+async function storeAuthKind(
+  ctx: Ctx,
+  token: string,
+): Promise<"session" | "legacy" | null> {
+  const session = await findAuthSession(ctx, token);
+  if (session?.role === "store") return "session";
+  if (
+    token &&
+    token === (await storeSessionToken(ctx)) &&
+    !(await hasAuthSessions(ctx, "store"))
+  )
+    return "legacy";
+  return null;
+}
+
+async function branchAuthKind(
+  ctx: Ctx,
+  branch: Branch,
+  token: string,
+): Promise<"session" | "legacy" | null> {
+  const session = await findAuthSession(ctx, token);
+  if (session?.role === "branch" && session.branchCode === branch.code)
+    return "session";
+  if (
+    token &&
+    token === (await sessionToken(ctx, branch)) &&
+    !(await hasAuthSessions(ctx, "branch", branch.code))
+  )
+    return "legacy";
+  return null;
+}
+
+// ---- Password policy (new passwords/codes only) ----
+const WEAK_PASSWORDS = new Set([
+  "password",
+  "password1",
+  "password123",
+  "12345678",
+  "123456789",
+  "qwerty123",
+  "letmein123",
+  "welcome123",
+  "admin123",
+  "lofty123",
+  "donut123",
+  "bahrain123",
+  "abcd1234",
+  "11111111",
+  "00000000",
+]);
+
+function isSequentialText(value: string): boolean {
+  if (value.length < 4) return false;
+  let up = true;
+  let down = true;
+  for (let i = 1; i < value.length; i++) {
+    const diff = value.charCodeAt(i) - value.charCodeAt(i - 1);
+    if (diff !== 1) up = false;
+    if (diff !== -1) down = false;
+  }
+  return up || down;
+}
+
+function requireStrongPassword(password: string, label: string): void {
+  if (password.length < 8) {
+    throw new Error(
+      `New ${label} must be at least 8 characters. It was not saved.`,
+    );
+  }
+  if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
+    throw new Error(
+      `New ${label} must have letters and numbers both, e.g. a word with numbers. It was not saved.`,
+    );
+  }
+  const lower = password.toLowerCase();
+  if (
+    WEAK_PASSWORDS.has(lower) ||
+    lower.includes("lofty") ||
+    /^(.)\1+$/.test(password) ||
+    isSequentialText(password)
+  ) {
+    throw new Error(
+      `New ${label} is too easy to guess. Choose a different password. It was not saved.`,
+    );
+  }
+}
+
+function requireStrongCode(code: string, label: string): void {
+  if (
+    /^(.)\1+$/.test(code) ||
+    isSequentialText(code) ||
+    ["1234", "4321", "0000", "1111", "12345", "54321"].includes(code)
+  ) {
+    throw new Error(
+      `New ${label} is too easy to guess. Choose a different code. It was not saved.`,
+    );
+  }
+}
+
+function requireStrongPin(pin: string): void {
+  if (/^(.)\1+$/.test(pin) || isSequentialText(pin)) {
+    throw new Error(
+      "New PIN is too easy to guess. Choose a different PIN. It was not saved.",
+    );
+  }
+}
+
+// ---- Two-factor authentication (authenticator app, TOTP) ----
+const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+function base32Encode(bytes: Uint8Array): string {
+  let bits = 0;
+  let value = 0;
+  let out = "";
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  return out;
+}
+
+function base32Decode(text: string): Uint8Array {
+  const clean = text.toUpperCase().replace(/[^A-Z2-7]/g, "");
+  const bytes: number[] = [];
+  let bits = 0;
+  let value = 0;
+  for (const ch of clean) {
+    value = (value << 5) | BASE32_ALPHABET.indexOf(ch);
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return new Uint8Array(bytes);
+}
+
+async function totpCodeAt(
+  secretBase32: string,
+  atMs: number,
+): Promise<string> {
+  const counter = Math.floor(atMs / 30000);
+  const msg = new Uint8Array(8);
+  let rest = counter;
+  for (let i = 7; i >= 0; i--) {
+    msg[i] = rest & 255;
+    rest = Math.floor(rest / 256);
+  }
+  const keyBytes = base32Decode(secretBase32);
+  const key = await crypto.subtle.importKey(
+    "raw",
+    keyBytes.buffer.slice(
+      keyBytes.byteOffset,
+      keyBytes.byteOffset + keyBytes.byteLength,
+    ) as ArrayBuffer,
+    { name: "HMAC", hash: "SHA-1" },
+    false,
+    ["sign"],
+  );
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, msg));
+  const offset = (sig[sig.length - 1] ?? 0) & 15;
+  const binary =
+    (((sig[offset] ?? 0) & 127) << 24) |
+    (((sig[offset + 1] ?? 0) & 255) << 16) |
+    (((sig[offset + 2] ?? 0) & 255) << 8) |
+    ((sig[offset + 3] ?? 0) & 255);
+  return String(binary % 1000000).padStart(6, "0");
+}
+
+async function verifyTotp(
+  secretBase32: string,
+  code: string,
+): Promise<boolean> {
+  const clean = code.replace(/\D/g, "");
+  if (clean.length !== 6 || !secretBase32) return false;
+  const now = Date.now();
+  for (const step of [-30000, 0, 30000]) {
+    if ((await totpCodeAt(secretBase32, now + step)) === clean)
+      return true;
+  }
+  return false;
+}
+
+function newTotpSecret(): string {
+  const buf = new Uint8Array(20);
+  crypto.getRandomValues(buf);
+  return base32Encode(buf);
+}
+
 // Manager OPERATIONS / FINANCE helpers (owner rule 2026-12-16):
 // Staff, Attendance, Stock, Suppliers, Waste Log, Expenses and
 // Refunds are manager-only — every action below calls
@@ -1239,21 +2019,44 @@ async function requireStoreOrFinance(
 // Last 7 Days, This Month, Bahrain day keys both ends included.
 const managerPeriodSchema = z.enum(["today", "last7", "last30", "month"]);
 type ManagerPeriod = z.infer<typeof managerPeriodSchema>;
+// Owner/Manager Dashboard home period (owner order 2026-12-18):
+// the top Today / 7 Days / 30 Days / This Month strip is gone —
+// one small "Today" pill button opens Today / Weekly / Monthly /
+// Yearly. Weekly = the last 7 Bahrain days, Monthly = this
+// calendar month, Yearly = this calendar year (1 Jan to today).
+// Only the dashboard home uses these names; every other report
+// keeps its own Today / Last 7 Days / Last 30 Days / This Month
+// options unchanged. The old dashboard values stay accepted so a
+// device cache warmed before this change still reads back.
+const dashboardPeriodSchema = z.enum([
+  "today",
+  "weekly",
+  "monthly",
+  "yearly",
+  "last7",
+  "last30",
+  "month",
+]);
+type DashboardPeriod = z.infer<typeof dashboardPeriodSchema>;
 const dayKeySchema = z
   .string()
   .trim()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date.");
 
-function periodRange(period: ManagerPeriod): { fromDay: string; toDay: string } {
+function periodRange(
+  period: ManagerPeriod | DashboardPeriod | "yearly",
+): { fromDay: string; toDay: string } {
   const toDay = bahrainDayKey(new Date());
   const fromDay =
     period === "today"
       ? toDay
-      : period === "last7"
+      : period === "last7" || period === "weekly"
         ? bahrainDayKey(bahrainDayStart(6))
         : period === "last30"
           ? bahrainDayKey(bahrainDayStart(29))
-          : `${toDay.slice(0, 7)}-01`;
+          : period === "yearly"
+            ? `${toDay.slice(0, 4)}-01-01`
+            : `${toDay.slice(0, 7)}-01`;
   return { fromDay, toDay };
 }
 
@@ -1301,17 +2104,17 @@ const managerAuth = {
 // by itself: Opening + Received - Closing. Items come from the
 // manager's Stock option only — branch and Store Keeper cannot
 // add items. Save Draft keeps the counting safe during the day;
-// Submit locks the sheet (no more edit by branch or Store Keeper)
-// and sets each Stock quantity to the closing count, so the
-// low-stock warning follows the counted stock. Only the manager
-// can reopen a submitted sheet, and the manager can edit a sheet
-// too. Accounts sees the same sheets view-only. The unique
+// Submit sends the sheet and sets each Stock quantity to the
+// closing count, so the low-stock warning follows the counted
+// stock. The branch can Edit its own sent form (owner order
+// 2026-12-18; Store Keeper + Manager get the edit bell
+// notification); the manager can reopen a submitted sheet and
+// can edit a sheet too. Accounts sees the same sheets view-only. The unique
 // branch+day sheet means branch, Store Keeper, manager and
 // Accounts always look at the one same sheet — never a double.
 // Quantity text (owner rule 2026-12-16): every Daily Inventory
 // quantity field (Received, QTY REQUIRED, REMAINING/Count, and
-// the manager's Opening) and the Additional Order quantity is a
-// text field with the full ABC + number keyboard, so the worker
+// the manager's Opening) is a text field with the full ABC + number keyboard, so the worker
 // writes the quantity with its unit — "10 kg", "2 box",
 // "5 litre", "50 pcs" — and it saves and shows on the form,
 // report and print exactly as written. The milli value kept
@@ -1362,13 +2165,6 @@ function receivedMilliFromText(text: string): number {
     .reduce((sum, part) => sum + (leadingQuantityMilli(part) ?? 0), 0);
 }
 
-// A required quantity counts when something is written and it is
-// not a written zero ("0", "0 kg" do not count as required).
-function isRequiredQuantity(text: string): boolean {
-  if (!text.trim()) return false;
-  return leadingQuantityMilli(text) !== 0;
-}
-
 const inventorySheetLineSchema = z.object({
   stockItemId: z.number(),
   itemName: z.string(),
@@ -1385,23 +2181,6 @@ const inventorySheetLineSchema = z.object({
   low: z.boolean(),
   sort: z.number(),
 });
-const additionalOrderSchema = z.object({
-  id: z.number(),
-  branchCode: z.string(),
-  branchName: z.string(),
-  date: z.string(),
-  createdAt: z.string(),
-  items: z.array(
-    z.object({
-      stockItemId: z.number(),
-      itemName: z.string(),
-      unit: z.enum(["pcs", "kg", "litre", "box"]),
-      requiredMilli: z.number(),
-      requiredText: z.string(),
-    }),
-  ),
-});
-type AdditionalOrder = z.infer<typeof additionalOrderSchema>;
 // Received Inventory confirm (owner rule 2026-12-16): stock that
 // actually arrived at a branch from the store, confirmed by the
 // branch worker item by item. Shown to Store Keeper and
@@ -1429,9 +2208,7 @@ type ReceivedOrder = z.infer<typeof receivedOrderSchema>;
 // takes the quantity out of Store Stock; the branch sees the
 // send in its Received Inventory ("Sent from Store") and
 // confirms arrival there, which marks it received and adds the
-// quantity to branch Stock. Additional Orders no longer have a
-// separate Store Keeper option — they show inside Received
-// Inventory (owner rule same day).
+// quantity to branch Stock.
 const sentInventorySchema = z.object({
   id: z.number(),
   branchCode: z.string(),
@@ -1460,10 +2237,12 @@ const inventorySheetSchema = z.object({
   status: z.enum(["not_started", "draft", "submitted"]),
   submittedBy: z.string(),
   submittedAt: z.string().nullable(),
+  // Branch Edit of the sent form (owner order 2026-12-18).
+  editedAt: z.string().nullable(),
+  editCount: z.number(),
   itemCount: z.number(),
   lowCount: z.number(),
   lines: z.array(inventorySheetLineSchema),
-  additionalOrders: z.array(additionalOrderSchema),
   receivedOrders: z.array(receivedOrderSchema),
   // Sends from the store to this branch not yet confirmed
   // received (any date, newest first) — the branch Received
@@ -1857,82 +2636,6 @@ async function openingForItem(
 // after the sheet started joins with its opening worked out, so
 // nothing the manager added is missed from the counting. A line
 // whose stock item was deleted stays on an old sheet as counted.
-// Additional Orders for a date (one branch, or every branch when
-// branchCode is empty), newest first. Shown separate from the
-// inventory form with branch, date and time.
-async function listAdditionalOrders(
-  ctx: Ctx,
-  date: string,
-  branchCode = "",
-): Promise<AdditionalOrder[]> {
-  const db = ctx.db<typeof schema>();
-  const rows = await db
-    .select()
-    .from(schema.additionalOrders)
-    .where(
-      branchCode
-        ? and(
-            eq(schema.additionalOrders.orderDate, date),
-            eq(schema.additionalOrders.branchCode, branchCode),
-          )
-        : eq(schema.additionalOrders.orderDate, date),
-    )
-    .orderBy(desc(schema.additionalOrders.id));
-  const branches = await loadBranches(ctx);
-  const nameByCode = new Map(branches.map((b) => [b.code, b.name]));
-  return rows.map((row) => {
-    let items: AdditionalOrder["items"] = [];
-    try {
-      const parsed: unknown = JSON.parse(row.items);
-      if (Array.isArray(parsed)) {
-        items = parsed
-          .filter(
-            (i): i is Record<string, unknown> =>
-              !!i &&
-              typeof i === "object" &&
-              typeof (i as { itemName?: unknown }).itemName === "string",
-          )
-          .map((i) => {
-            const requiredMilli =
-              typeof i.requiredMilli === "number" ? i.requiredMilli : 0;
-            const unit =
-              i.unit === "kg" || i.unit === "litre" || i.unit === "box"
-                ? i.unit
-                : "pcs";
-            return {
-              stockItemId:
-                typeof i.stockItemId === "number" ? i.stockItemId : 0,
-              itemName: String(i.itemName),
-              unit,
-              requiredMilli,
-              // Exactly as written ("2 box"); a free-written item
-              // may carry its quantity inside the name ("tape 1
-              // stapler 1") with requiredText empty — keep it
-              // empty, never show a fake "0". Older orders without
-              // the field fall back to the plain number.
-              requiredText:
-                typeof i.requiredText === "string"
-                  ? i.requiredText
-                  : requiredMilli > 0
-                    ? qtyMilliLabel(requiredMilli)
-                    : "",
-            };
-          });
-      }
-    } catch {
-      items = [];
-    }
-    return {
-      id: row.id,
-      branchCode: row.branchCode,
-      branchName: nameByCode.get(row.branchCode) ?? row.branchCode,
-      date: row.orderDate,
-      createdAt: row.createdAt.toISOString(),
-      items,
-    };
-  });
-}
-
 // Received Inventory confirms for a date (one branch, or every
 // branch when branchCode is empty), newest first. Shown as their
 // own form with branch, date and time, separate from the
@@ -2211,10 +2914,11 @@ async function buildInventorySheet(
     status: sheet ? sheet.status : "not_started",
     submittedBy: sheet?.submittedBy ?? "",
     submittedAt: sheet?.submittedAt ? sheet.submittedAt.toISOString() : null,
+    editedAt: sheet?.editedAt ? sheet.editedAt.toISOString() : null,
+    editCount: sheet?.editCount ?? 0,
     itemCount: items.length,
     lowCount: lines.filter((l) => l.low).length,
     lines,
-    additionalOrders: await listAdditionalOrders(ctx, date, branch.code),
     receivedOrders: await listReceivedOrders(ctx, date, branch.code),
     sentInventory: await listSentInventory(ctx, {
       branchCode: branch.code,
@@ -2331,6 +3035,15 @@ async function saveInventorySheet(
   // the entry clears as synced with the sent sheet instead of
   // staying pending forever behind the lock.
   replay = false,
+  // Branch Edit of its own submitted sheet (owner order
+  // 2026-12-18): only the branch action passes this, for its
+  // own branch (session + PIN already checked there). The same
+  // sheet is updated in place — never a duplicate form — and
+  // edited_at / edit_count move only when a quantity really
+  // changed, so the Store Keeper / Manager edit notification
+  // fires once per real edit and never on a no-change save or
+  // a lost-answer sync replay.
+  branchEdit = false,
 ): Promise<InventorySheet> {
   const db = ctx.db<typeof schema>();
   await ensureInventoryCatalog(ctx);
@@ -2341,11 +3054,32 @@ async function saveInventorySheet(
     );
   }
   const existing = await findInventorySheet(ctx, branch.code, date);
-  if (existing?.status === "submitted" && !managerEdit) {
+  const editingSubmitted =
+    existing?.status === "submitted" && branchEdit && !managerEdit;
+  if (existing?.status === "submitted" && !managerEdit && !branchEdit) {
     if (replay) return buildInventorySheet(ctx, branch, date, true);
     throw new Error(
-      "Today's Daily Inventory is already sent and locked. The manager or Store Keeper can reopen it.",
+      "Today's Daily Inventory is already sent. Press Edit on the sent form to change it.",
     );
+  }
+  if (editingSubmitted && mode !== "submit") {
+    throw new Error("Press Save Edit to save the edited inventory form.");
+  }
+  if (editingSubmitted && existing) {
+    // No quantity changed: nothing saves, no edit notification.
+    const savedBefore = await inventorySheetLines(ctx, existing.id);
+    const savedById = new Map(savedBefore.map((l) => [l.stockItemId, l]));
+    const changed = inputs.some((input) => {
+      const saved = savedById.get(input.stockItemId);
+      if (!saved) return true;
+      const texts = savedLineTexts(saved);
+      return (
+        input.receivedText.trim() !== texts.receivedText.trim() ||
+        input.closingText.trim() !== texts.closingText.trim() ||
+        input.requiredText.trim() !== texts.requiredText.trim()
+      );
+    });
+    if (!changed) return buildInventorySheet(ctx, branch, date, true);
   }
   const byItem = new Map(inputs.map((l) => [l.stockItemId, l]));
   for (const item of items) {
@@ -2436,12 +3170,27 @@ async function saveInventorySheet(
   }
   await db
     .update(schema.dailyInventorySheets)
-    .set({
-      status: mode === "submit" ? "submitted" : "draft",
-      submittedBy: mode === "submit" ? submittedBy : "",
-      submittedAt: mode === "submit" ? new Date() : null,
-      updatedAt: new Date(),
-    })
+    .set(
+      editingSubmitted && existing
+        ? {
+            // Same sent form, edited: original send time/by stay,
+            // edit time + count move for the bell notification.
+            status: "submitted" as const,
+            submittedBy: existing.submittedBy || submittedBy,
+            submittedAt: existing.submittedAt ?? new Date(),
+            editedAt: new Date(),
+            editCount: existing.editCount + 1,
+            updatedAt: new Date(),
+          }
+        : {
+            status: mode === "submit" ? ("submitted" as const) : ("draft" as const),
+            submittedBy: mode === "submit" ? submittedBy : "",
+            submittedAt: mode === "submit" ? new Date() : null,
+            editedAt: null,
+            editCount: 0,
+            updatedAt: new Date(),
+          },
+    )
     .where(eq(schema.dailyInventorySheets.id, sheet.id));
   ctx.invalidateQueries();
   return buildInventorySheet(ctx, branch, date);
@@ -2450,9 +3199,10 @@ async function saveInventorySheet(
 // Per-action manager codes (owner rule 2026-12-16): the manager's
 // own account dashboard (My Account inside the Owner/Manager
 // section) lets the manager choose a separate code for each
-// approval — Void Bill, Running Order Cancel, Cash Out
-// short/over and Branch Logout each get their own code, chosen
-// by the manager. A
+// approval — Void Bill, Running Order Cancel and Cash Out
+// short/over each get their own code, chosen by the manager.
+// (Branch Logout has no code: the worker logs out direct.)
+// A
 // chosen code is stored hashed (settings key managerCode:<kind>)
 // and from then on it is the code that approves that action in
 // the Manager section. Until the manager chooses one for an
@@ -2463,12 +3213,87 @@ async function saveInventorySheet(
 // the manager password / 2007 for that action. Changing or
 // clearing a code needs the current manager password, so only
 // the owner/manager can set the codes.
-type ApprovalKind = "void" | "cancel" | "cashout" | "logout";
+type ApprovalKind = "void" | "cancel" | "cashout";
+
+// Cancel reason options (owner order 2026-12-18, reference
+// photo): exactly these four, only where manager permission
+// is needed — Void Bill and Cash Out short/over. The worker
+// selects one at the branch before the approval request is
+// sent; without a selection nothing is sent. Never on
+// Running Order Cancel.
+const APPROVAL_REASON_OPTIONS = [
+  "Guest Care",
+  "Guest Request",
+  "Manager Decision",
+  "IR",
+] as const;
+const isApprovalReasonOption = (value: string): boolean =>
+  (APPROVAL_REASON_OPTIONS as readonly string[]).includes(value);
+const reasonOptionField = z
+  .string()
+  .trim()
+  .max(30)
+  .default("");
+
+// Branch presence (owner order 2026-12-18): branch device
+// heartbeat every 20s while logged in; no heartbeat for 60s
+// = offline (short flicker debounce). One presence row per
+// branch, so refresh / tabs / retries never duplicate the
+// Owner/Manager offline / back-online bell notifications.
+const BRANCH_OFFLINE_AFTER_MS = 60_000;
+type BranchPresenceRow = typeof schema.branchPresence.$inferSelect;
+function presenceStatus(
+  row: BranchPresenceRow | undefined,
+  now: Date,
+): { status: "online" | "offline" | "logout" | "unknown"; offlineSince: Date | null } {
+  if (!row) return { status: "unknown", offlineSince: null };
+  if (row.state === "logout") return { status: "logout", offlineSince: null };
+  const silentMs = now.getTime() - row.lastSeenAt.getTime();
+  if (silentMs > BRANCH_OFFLINE_AFTER_MS) {
+    return {
+      status: "offline",
+      offlineSince: new Date(row.lastSeenAt.getTime() + BRANCH_OFFLINE_AFTER_MS),
+    };
+  }
+  return { status: "online", offlineSince: null };
+}
+
+// Every branch has a presence row (bug fix 2026-12-18: only
+// 3 of 12 existed, the manager view showed unknown for the
+// rest). Missing rows start as clean "logout" with last-seen
+// epoch 0 (never seen — no time is shown for it, and no
+// offline notification is built from it). The migration seeds
+// the 12 known branches; this covers a branch the manager
+// adds later, the first time the manager view reads presence.
+async function ensureBranchPresence(
+  ctx: Ctx,
+  branches: Branch[],
+): Promise<BranchPresenceRow[]> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.branchPresence);
+  const have = new Set(rows.map((r) => r.branchCode));
+  const missing = branches.filter((b) => !have.has(b.code));
+  for (const branch of missing) {
+    const values = {
+      branchCode: branch.code,
+      state: "logout" as const,
+      lastSeenAt: new Date(0),
+      lastOfflineAt: null,
+      lastOnlineAt: null,
+      updatedAt: new Date(0),
+    };
+    await db
+      .insert(schema.branchPresence)
+      .values(values)
+      .onConflictDoNothing();
+    rows.push(values);
+  }
+  return rows;
+}
 const APPROVAL_KIND_LABELS: Record<ApprovalKind, string> = {
   void: "Void Bill",
   cancel: "Running Order Cancel",
   cashout: "Cash Out",
-  logout: "Branch Logout",
 };
 
 async function storedApprovalCodeHash(
@@ -2496,6 +3321,146 @@ async function checkApprovalCode(
     return given === stored;
   }
   return code === "2007" || (await checkManagerPassword(ctx, code));
+}
+
+// Approval-code attempt limit (bug fix 2026-12-18): wrong
+// Void Bill / Running Order Cancel / Cash Out codes — in the
+// Manager section and on the direct-code paths — count like
+// wrong logins: 5 wrong locks that code for that branch for
+// 15 minutes, even the correct code is refused while locked,
+// and a correct code clears the counter. Counters live in
+// login_attempts under approval:<kind>:<branch> keys.
+const APPROVAL_MAX_FAILURES = 5;
+const APPROVAL_LOCK_MINUTES = 15;
+
+function approvalAttemptKey(kind: string, branchCode: string): string {
+  return `approval:${kind}:${branchCode}`;
+}
+
+async function approvalLockRemainingMs(
+  ctx: Ctx,
+  kind: string,
+  branchCode: string,
+): Promise<number> {
+  return loginLockRemainingMs(ctx, approvalAttemptKey(kind, branchCode));
+}
+
+function approvalLockedMessage(label: string, remainingMs: number): string {
+  const minutes = Math.max(1, Math.ceil(remainingMs / 60000));
+  return `Too many wrong ${label} code attempts. The code is locked for security — try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;
+}
+
+async function requireApprovalNotLocked(
+  ctx: Ctx,
+  kind: string,
+  branchCode: string,
+  label: string,
+): Promise<void> {
+  const remaining = await approvalLockRemainingMs(ctx, kind, branchCode);
+  if (remaining > 0) throw new Error(approvalLockedMessage(label, remaining));
+}
+
+// One wrong approval code: counter +1, audit event, lock at
+// the limit. Returns the lock time left (0 = not locked yet)
+// and how many tries remain before the lock.
+async function recordApprovalFailure(
+  ctx: Ctx,
+  args: { kind: string; branchCode: string; branchName: string; label: string },
+): Promise<{ lockMs: number; triesLeft: number }> {
+  const key = approvalAttemptKey(args.kind, args.branchCode);
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.loginAttempts)
+    .where(eq(schema.loginAttempts.attemptKey, key))
+    .limit(1);
+  const now = new Date();
+  const failures = (rows[0]?.failures ?? 0) + 1;
+  const locksNow = failures >= APPROVAL_MAX_FAILURES;
+  const lockedUntil = locksNow
+    ? new Date(now.getTime() + APPROVAL_LOCK_MINUTES * 60000)
+    : (rows[0]?.lockedUntil ?? null);
+  const values = {
+    attemptKey: key,
+    failures: locksNow ? 0 : failures,
+    lockedUntil,
+    lastFailedAt: now,
+    updatedAt: now,
+  };
+  await db
+    .insert(schema.loginAttempts)
+    .values(values)
+    .onConflictDoUpdate({ target: schema.loginAttempts.attemptKey, set: values });
+  await logSecurityEvent(ctx, {
+    kind: "approval_code_failed",
+    role: "branch",
+    branchCode: args.branchCode,
+    title: `Wrong ${args.label} code — Lofty ${args.branchName} Branch`,
+    detail: locksNow
+      ? `${APPROVAL_MAX_FAILURES} wrong attempts — ${args.label} code locked for ${APPROVAL_LOCK_MINUTES} minutes.`
+      : `Wrong code attempt ${failures} of ${APPROVAL_MAX_FAILURES}.`,
+  });
+  return {
+    lockMs: locksNow ? APPROVAL_LOCK_MINUTES * 60000 : 0,
+    triesLeft: Math.max(0, APPROVAL_MAX_FAILURES - failures),
+  };
+}
+
+async function clearApprovalFailures(
+  ctx: Ctx,
+  kind: string,
+  branchCode: string,
+): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  await db
+    .delete(schema.loginAttempts)
+    .where(
+      eq(
+        schema.loginAttempts.attemptKey,
+        approvalAttemptKey(kind, branchCode),
+      ),
+    );
+}
+
+// Direct-code check with the attempt limit, for the paths
+// where a code is given straight to void / cancel / Cash Out
+// (no approval request). An empty code is "no code given",
+// not a wrong attempt. Throws the locked message while
+// locked; returns true only for the correct code.
+async function checkApprovalCodeLimited(
+  ctx: Ctx,
+  kind: ApprovalKind,
+  branch: Branch,
+  code: string,
+  notDone: string,
+): Promise<boolean> {
+  if (!code) return false;
+  await requireApprovalNotLocked(
+    ctx,
+    kind,
+    branch.code,
+    APPROVAL_KIND_LABELS[kind],
+  );
+  const ok =
+    (await checkApprovalCode(ctx, kind, code)) ||
+    (await checkManagerPassword(ctx, code));
+  if (ok) {
+    await clearApprovalFailures(ctx, kind, branch.code);
+    return true;
+  }
+  const { lockMs, triesLeft } = await recordApprovalFailure(ctx, {
+    kind,
+    branchCode: branch.code,
+    branchName: branch.name,
+    label: APPROVAL_KIND_LABELS[kind],
+  });
+  if (lockMs > 0)
+    throw new Error(
+      approvalLockedMessage(APPROVAL_KIND_LABELS[kind], lockMs),
+    );
+  throw new Error(
+    `${APPROVAL_KIND_LABELS[kind]} code is wrong. ${notDone} ${triesLeft} ${triesLeft === 1 ? "try" : "tries"} left before the code locks for ${APPROVAL_LOCK_MINUTES} minutes.`,
+  );
 }
 
 // Remote manager approval: worker presses Void Bill (paid bill) or
@@ -2663,6 +3628,27 @@ const cashSummarySchema = z.object({
       totalFils: z.number(),
     }),
   ),
+  // Details behind every payment way (owner order 2026-12-18,
+  // reference photo): the shift's paid bills punched by that way
+  // — bill number, time and amount — so Card Details, Cash
+  // Details and every other method's Details list the real bills
+  // and add up to that way's total. A split bill lists its part
+  // amount under each way it was paid by. Default keeps Cash Out
+  // snapshots saved before this field readable.
+  paymentBills: z
+    .array(
+      z.object({
+        payment: z.string(),
+        bills: z.array(
+          z.object({
+            billNo: z.number(),
+            amountFils: z.number(),
+            createdAt: z.string(),
+          }),
+        ),
+      }),
+    )
+    .default([]),
   totalSalesFils: z.number(),
   totalBills: z.number(),
   vatFils: z.number(),
@@ -2695,6 +3681,12 @@ const cashSummarySchema = z.object({
   // snapshots saved before this field readable; those bills get
   // the reason back from cash_summaries.manager_reason on read.
   managerReason: z.string().default(""),
+  // Cancel reason option selected at the branch for a
+  // short/over Cash Out (Guest Care / Guest Request /
+  // Manager Decision / IR), written on the bill with the
+  // Reason / Incident Report. Default keeps old snapshots
+  // readable; those get it from cash_summaries.reason_option.
+  reasonOption: z.string().default(""),
   denominations: z.array(denominationSchema),
   cashInEntries: z.array(
     z.object({
@@ -3145,6 +4137,31 @@ async function buildCashSummary(
         count: v.count,
         totalFils: v.totalFils,
       })),
+    // The real bills behind each payment way, oldest first, for
+    // the Details list on the Cash In / Cash Out overview. Each
+    // split part lists under its own way with its part amount,
+    // so a way's list always adds up to that way's total above.
+    paymentBills: (() => {
+      const byPayment = new Map<
+        string,
+        { billNo: number; amountFils: number; createdAt: string }[]
+      >();
+      for (const r of paid) {
+        for (const part of billSplits(r)) {
+          const list = byPayment.get(part.payment) ?? [];
+          list.push({
+            billNo: r.billNo,
+            amountFils: part.amountFils,
+            createdAt: effectiveAt(r).toISOString(),
+          });
+          byPayment.set(part.payment, list);
+        }
+      }
+      return [...byPayment.entries()].map(([payment, bills]) => ({
+        payment,
+        bills,
+      }));
+    })(),
     totalSalesFils: paid.reduce((s, r) => s + r.totalFils, 0),
     totalBills: paid.length,
     vatFils: paid.reduce((s, r) => s + r.vatFils, 0),
@@ -3161,6 +4178,7 @@ async function buildCashSummary(
     // Preview only — saveCashOut fills the branch's written
     // reason in once the short/over Cash Out is approved.
     managerReason: "",
+    reasonOption: "",
     denominations: counted,
     cashInEntries,
     cashOutEntries,
@@ -3470,11 +4488,53 @@ async function savePaymentMethods(
   ctx.invalidateQueries();
   return methods;
 }
+
+// Notification Settings (owner order 2026-12-18, picture design):
+// Owner/Manager only — for each alert kind the manager chooses
+// Push and/or Email on or off, then Save Changes saves the whole
+// set on the server (settings key notificationSettingsJson), so
+// it stays saved after logout, reload and restart. Until the
+// manager saves once, Push is ON and Email is OFF for every kind.
+const notificationChannelSchema = z.object({
+  push: z.boolean(),
+  email: z.boolean(),
+});
+const notificationSettingsSchema = z.object({
+  voidBillApproval: notificationChannelSchema,
+  cashShortOver: notificationChannelSchema,
+  branchOffline: notificationChannelSchema,
+  lowStock: notificationChannelSchema,
+  dailySalesReport: notificationChannelSchema,
+});
+type NotificationSettings = z.infer<typeof notificationSettingsSchema>;
+const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  voidBillApproval: { push: true, email: false },
+  cashShortOver: { push: true, email: false },
+  branchOffline: { push: true, email: false },
+  lowStock: { push: true, email: false },
+  dailySalesReport: { push: true, email: false },
+};
+
+async function loadNotificationSettings(
+  ctx: Ctx,
+): Promise<NotificationSettings> {
+  const raw = await storedSetting(ctx, "notificationSettingsJson");
+  if (!raw) return structuredClone(DEFAULT_NOTIFICATION_SETTINGS);
+  try {
+    const parsed = notificationSettingsSchema.safeParse(JSON.parse(raw));
+    if (parsed.success) return parsed.data;
+  } catch {
+    /* unreadable saved value falls back to the starting set */
+  }
+  return structuredClone(DEFAULT_NOTIFICATION_SETTINGS);
+}
 const BACKUP_TABLES: { name: string; table: unknown }[] = [
   { name: "categories", table: schema.categories },
   { name: "items", table: schema.items },
+  { name: "itemIngredients", table: schema.itemIngredients },
   { name: "bills", table: schema.bills },
   { name: "billLines", table: schema.billLines },
+  { name: "billIngredientUsage", table: schema.billIngredientUsage },
   { name: "settings", table: schema.settings },
   { name: "cashMovements", table: schema.cashMovements },
   { name: "voidApprovals", table: schema.voidApprovals },
@@ -3490,7 +4550,6 @@ const BACKUP_TABLES: { name: string; table: unknown }[] = [
   { name: "dailyInventorySheets", table: schema.dailyInventorySheets },
   { name: "dailyInventoryLines", table: schema.dailyInventoryLines },
   { name: "inventoryCatalog", table: schema.inventoryCatalog },
-  { name: "additionalOrders", table: schema.additionalOrders },
   { name: "inventoryReceipts", table: schema.inventoryReceipts },
   { name: "storeStockItems", table: schema.storeStockItems },
   { name: "purchaseRequests", table: schema.purchaseRequests },
@@ -3501,6 +4560,7 @@ const BACKUP_DATE_KEYS = new Set([
   "closedAt",
   "updatedAt",
   "submittedAt",
+  "editedAt",
   "receivedAt",
   "punchedAt",
 ]);
@@ -3829,6 +4889,7 @@ function parseBackupContent(content: string): {
 async function restoreBackupTables(
   ctx: Ctx,
   tables: Record<string, unknown>,
+  keepToken = "",
 ): Promise<number> {
   tables = scrubBranchPhonesInTables(tables);
   const db = ctx.db<typeof schema>();
@@ -3863,6 +4924,19 @@ async function restoreBackupTables(
     }
     totalRecords += rows.length;
   }
+  // Security (owner order 2026-12-18): a restore brings back
+  // old passwords, so every other login session ends and the
+  // restore itself lands in Security Events. The audit log,
+  // sessions and two-factor secret are not backup tables, so
+  // a restore never wipes or revives them.
+  const keep = keepToken ? await findAuthSession(ctx, keepToken) : null;
+  await revokeSessions(ctx, { exceptId: keep?.id });
+  await logSecurityEvent(ctx, {
+    kind: "backup_restored",
+    role: "manager",
+    title: "Backup restored",
+    detail: "All other login sessions were ended.",
+  });
   ctx.invalidateQueries();
   return totalRecords;
 }
@@ -3896,8 +4970,7 @@ async function notificationRoleOf(
   token: string,
 ): Promise<NotificationRole | null> {
   if (await isManagerToken(ctx, token)) return "manager";
-  if (!!token && token === (await accountsSessionToken(ctx)))
-    return "accounts";
+  if ((await accountsAuthKind(ctx, token)) !== null) return "accounts";
   if (await isStoreToken(ctx, token)) return "store";
   return null;
 }
@@ -3997,6 +5070,17 @@ async function buildNotifications(
           .where(inArray(schema.bills.id, billIds))
       : [];
     const billById = new Map(billRows.map((b) => [b.id, b]));
+    // Offline short/over Cash Out sync par summary bill bhi
+    // save hota hai aur manager-review approval row bhi banta
+    // hai — ek hi Cash Out ki do notifications nahi (owner
+    // order 2026-12-18). Saved summary wali notification
+    // rehti hai; usi count ki review-approval notification
+    // nahi banti.
+    const recentSummaries = await db
+      .select()
+      .from(schema.cashSummaries)
+      .orderBy(desc(schema.cashSummaries.id))
+      .limit(60);
     for (const r of rows) {
       const live = await loadVoidApproval(ctx, r.id);
       if (!live || live.status !== "pending") continue;
@@ -4008,6 +5092,16 @@ async function buildNotifications(
         createdAt: r.createdAt.toISOString(),
       };
       if (r.kind === "cashout") {
+        const alreadySaved = recentSummaries.some(
+          (s) =>
+            s.branchCode === r.branchCode &&
+            s.countedFils === r.countedFils &&
+            s.expectedFils === r.expectedFils &&
+            s.differenceFils === r.differenceFils &&
+            Math.abs(s.createdAt.getTime() - r.createdAt.getTime()) <
+              10 * 60 * 1000,
+        );
+        if (alreadySaved) continue;
         const shortOver =
           r.differenceFils < 0
             ? `SHORT by ${bdLabel(r.differenceFils)}`
@@ -4017,21 +5111,17 @@ async function buildNotifications(
           id: `approval:${r.id}`,
           kind: "cashout-approval",
           title: `Cash Out problem — ${shortOver}`,
-          detail: `${branchLabel(r.branchCode)} · Counted ${bdLabel(r.countedFils)} · Expected ${bdLabel(r.expectedFils)} · Waiting for manager code.${
+          detail: `${branchLabel(r.branchCode)} · Counted ${bdLabel(r.countedFils)} · Expected ${bdLabel(r.expectedFils)} · Waiting for manager code.${r.reasonOption ? ` Reason: ${r.reasonOption}.` : ""}${
             r.managerReason.trim()
-              ? ` Reason: ${r.managerReason.trim()}`
+              ? ` ${r.managerReason.trim()}`
               : " Branch has not written the Reason / Incident Report yet."
           }`,
           amountFils: r.differenceFils,
         });
       } else if (r.kind === "logout") {
-        push({
-          ...base,
-          id: `approval:${r.id}`,
-          kind: "logout-approval",
-          title: "Branch Logout waiting for manager",
-          detail: `${branchLabel(r.branchCode)} worker pressed Logout and is waiting for the Branch Logout code.`,
-        });
+        // Dead Branch Logout request from before the password
+        // was removed: never notified, never approvable.
+        continue;
       } else {
         const bill = billById.get(r.billId);
         if (!bill || (bill.status !== "paid" && bill.status !== "open"))
@@ -4044,8 +5134,121 @@ async function buildNotifications(
           title: isCancel
             ? "Cancel Order waiting for manager"
             : "Void Bill waiting for manager",
-          detail: `${branchLabel(r.branchCode)} · Bill ${bill.billNo} · ${bill.orderType} · ${bdLabel(bill.totalFils)} · Waiting for manager code.`,
+          detail: `${branchLabel(r.branchCode)} · Bill ${bill.billNo} · ${bill.orderType} · ${bdLabel(bill.totalFils)} · Waiting for manager code.${r.reasonOption ? ` Reason: ${r.reasonOption}.` : ""}`,
           amountFils: bill.totalFils,
+        });
+      }
+    }
+  }
+
+  // ---- Security alerts (manager only, owner order
+  // 2026-12-18): failed/locked logins, password/code changes,
+  // two-factor on/off, refused Clear Notifications and
+  // session revoke / logout-all land in the same bell list,
+  // from the audit log itself — one event, one notification,
+  // tapping opens Settings > Security. Last 7 days only.
+  if (isManager) {
+    const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const securityKinds = new Set([
+      "login_failed",
+      "login_locked",
+      "password_changed",
+      "code_changed",
+      "pin_changed",
+      "two_factor_on",
+      "two_factor_off",
+      "clear_notifications_failed",
+      "session_revoked",
+      "logout_all",
+      "session_locked",
+      "cashout_offline_review",
+    ]);
+    const eventRows = await db
+      .select()
+      .from(schema.securityEvents)
+      .orderBy(desc(schema.securityEvents.id))
+      .limit(80);
+    for (const event of eventRows) {
+      if (!securityKinds.has(event.kind)) continue;
+      if (event.createdAt.getTime() < weekAgo.getTime()) continue;
+      push({
+        id: `security:${event.id}`,
+        kind: `security-${event.kind}`,
+        priority:
+          event.kind === "login_locked" ||
+          event.kind === "clear_notifications_failed"
+            ? "urgent"
+            : "warning",
+        title: event.title,
+        detail: event.detail,
+        branchCode: event.branchCode,
+        branchName: event.branchCode
+          ? branchNameOf(event.branchCode, branches)
+          : "",
+        target: "security",
+        createdAt: event.createdAt.toISOString(),
+      });
+    }
+  }
+
+  // ---- Branch offline / back online (manager only, owner
+  // order 2026-12-18): heartbeat band = offline notification,
+  // heartbeat wapas = back online notification. Ek branch,
+  // ek event, ek notification — id transition time se banta
+  // hai, refresh / tabs / retries se duplicate nahi.
+  if (isManager) {
+    const presenceRows = await ensureBranchPresence(ctx, branches);
+    const now = new Date();
+    const weekAgoMs = now.getTime() - 7 * 24 * 60 * 60 * 1000;
+    const bhTime = (d: Date) =>
+      d.toLocaleString("en-GB", {
+        timeZone: "Asia/Bahrain",
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      });
+    for (const row of presenceRows) {
+      const name = branchNameOf(row.branchCode, branches);
+      const { status, offlineSince } = presenceStatus(row, now);
+      const offlineAt =
+        status === "offline"
+          ? offlineSince
+          : row.lastOfflineAt &&
+              row.lastOnlineAt &&
+              row.lastOfflineAt.getTime() < row.lastOnlineAt.getTime()
+            ? row.lastOfflineAt
+            : null;
+      if (offlineAt && offlineAt.getTime() > weekAgoMs) {
+        push({
+          id: `branch-offline:${row.branchCode}:${offlineAt.getTime()}`,
+          kind: "branch-offline",
+          priority: "urgent",
+          title: `${name} Branch is offline`,
+          detail: `${branchLabel(row.branchCode)} · Last seen ${bhTime(row.lastSeenAt)}`,
+          branchCode: row.branchCode,
+          branchName: name,
+          target: "branches",
+          createdAt: offlineAt.toISOString(),
+        });
+      }
+      if (
+        row.lastOnlineAt &&
+        row.lastOfflineAt &&
+        row.lastOnlineAt.getTime() > row.lastOfflineAt.getTime() &&
+        row.lastOnlineAt.getTime() > weekAgoMs
+      ) {
+        push({
+          id: `branch-online:${row.branchCode}:${row.lastOnlineAt.getTime()}`,
+          kind: "branch-online",
+          priority: "urgent",
+          title: `${name} Branch is back online`,
+          detail: `${branchLabel(row.branchCode)} · Online ${bhTime(row.lastOnlineAt)}`,
+          branchCode: row.branchCode,
+          branchName: name,
+          target: "branches",
+          createdAt: row.lastOnlineAt.toISOString(),
         });
       }
     }
@@ -4079,23 +5282,34 @@ async function buildNotifications(
 
   }
   if (!isStore) {
-    // ---- Cash Out short/over already saved today ----
+    // ---- Cash Out short/over already saved (owner fix
+    // 2026-12-18: manager ko notification nahi mila tha).
+    // Har short/over Cash Out par notification: approval se
+    // save ho, manager code se, ya offline sync se baad mein
+    // aaye. Pehle sirf aaj (Bahrain day) ke saved Cash Out
+    // aate thay — offline sync purani date ke saath aaye ya
+    // din badal jaye to notification gayab ho jata tha, aur
+    // priority warning honay se dashboard khulne par sound
+    // bhi nahi bajta tha. Ab pichle 7 din, urgent (badge +
+    // sound), branch naam title mein. Exact Cash Out par
+    // kabhi nahi. Id summary id se hai — duplicate nahi.
     const summaryRows = await db
       .select()
       .from(schema.cashSummaries)
       .orderBy(desc(schema.cashSummaries.id))
       .limit(60);
+    const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
     for (const s of summaryRows) {
-      if (s.createdAt < todayStart || s.differenceFils === 0) continue;
+      if (s.createdAt < weekAgo || s.differenceFils === 0) continue;
       push({
         id: `cashout-saved:${s.id}`,
         kind: "cashout-short-over",
-        priority: "warning",
+        priority: "urgent",
         title:
           s.differenceFils < 0
-            ? `Cash Out SHORT by ${bdLabel(s.differenceFils)}`
-            : `Cash Out OVER by ${bdLabel(s.differenceFils)}`,
-        detail: `${branchLabel(s.branchCode)} · Counted ${bdLabel(s.countedFils)} · Expected ${bdLabel(s.expectedFils)}${s.workerName ? ` · ${s.workerName}` : ""}${s.managerReason ? ` · Reason: ${s.managerReason}` : ""}`,
+            ? `${branchNameOf(s.branchCode, branches)} Branch Cash Out SHORT by ${bdLabel(s.differenceFils)}`
+            : `${branchNameOf(s.branchCode, branches)} Branch Cash Out OVER by ${bdLabel(s.differenceFils)}`,
+        detail: `${branchLabel(s.branchCode)} · Counted ${bdLabel(s.countedFils)} · Expected ${bdLabel(s.expectedFils)}${s.workerName ? ` · ${s.workerName}` : ""}${s.reasonOption ? ` · Reason: ${s.reasonOption}` : ""}${s.managerReason ? ` · ${s.managerReason}` : ""}`,
         branchCode: s.branchCode,
         branchName: branchNameOf(s.branchCode, branches),
         target: "cashout",
@@ -4325,28 +5539,35 @@ async function buildNotifications(
           target: isStore ? "received" : "stock",
         createdAt: (s.submittedAt ?? s.updatedAt).toISOString(),
         });
+        // Branch edited the sent form (owner order 2026-12-18):
+        // one notification per saved edit — the id carries the
+        // edit count, so a refresh or sync replay never doubles
+        // it, and each new edit rings the bell again. Tap opens
+        // the same edited form (branchCode rides along).
+        if (s.editCount > 0 && s.editedAt) {
+          push({
+            id: `inventory-edited:${s.id}:${s.editCount}`,
+            kind: "inventory-edited",
+            priority: "warning",
+            title: "Daily Inventory edited",
+            detail: `${branchLabel(s.branchCode)} · sent form edited and saved again${
+              required.length
+                ? ` · ${required.length} item${required.length === 1 ? "" : "s"} required: ${required
+                    .slice(0, 5)
+                    .map(
+                      (l) =>
+                        `${l.itemName}${l.requiredText.trim() ? ` — ${l.requiredText.trim()}` : ""}`,
+                    )
+                    .join(", ")}`
+                : " · nothing required"
+            }`,
+            branchCode: s.branchCode,
+            branchName: branchNameOf(s.branchCode, branches),
+            target: isStore ? "received" : "stock",
+            createdAt: s.editedAt.toISOString(),
+          });
+        }
       }
-    }
-
-    // ---- Additional Orders today ----
-    const additionalRows = await db
-      .select()
-      .from(schema.additionalOrders)
-      .where(eq(schema.additionalOrders.orderDate, todayKey))
-      .orderBy(desc(schema.additionalOrders.id))
-      .limit(20);
-    for (const o of additionalRows) {
-      push({
-        id: `additional:${o.id}`,
-        kind: "additional-order",
-        priority: "warning",
-        title: "Additional Order from branch",
-        detail: `${branchLabel(o.branchCode)}${itemsDetail(o.items) ? ` · ${itemsDetail(o.items)}` : ""}`,
-        branchCode: o.branchCode,
-        branchName: branchNameOf(o.branchCode, branches),
-        target: isStore ? "received" : "stock",
-        createdAt: o.createdAt.toISOString(),
-      });
     }
 
     // ---- Low stock, branch by branch ----
@@ -4576,7 +5797,7 @@ type PunchBillArgs = {
   note: string;
   clientRef: string;
   clientCreatedAt: string;
-  lines: { name: string; priceFils: number; qty: number }[];
+  lines: { itemId: number; name: string; priceFils: number; qty: number }[];
 };
 
 async function punchBill(ctx: Ctx, branch: Branch, args: PunchBillArgs) {
@@ -4592,7 +5813,13 @@ async function punchBill(ctx: Ctx, branch: Branch, args: PunchBillArgs) {
         ),
       )
       .limit(1);
-    if (existing[0]) return billWithLines(ctx, existing[0].id);
+    if (existing[0]) {
+      // Duplicate offline sync: same bill back, usage counted
+      // once (the snapshot is a no-op when rows already exist).
+      if (existing[0].status === "paid")
+        await snapshotIngredientUsage(ctx, existing[0].id, branch.code);
+      return billWithLines(ctx, existing[0].id);
+    }
   }
   await requireCashInForEntry(ctx, branch, args.clientCreatedAt);
   const subtotalFils = args.lines.reduce(
@@ -4652,6 +5879,7 @@ async function punchBill(ctx: Ctx, branch: Branch, args: PunchBillArgs) {
           // transaction is the branch's newest row; writes
           // serialise, so no other bill can slip between.
           billId: sql`(SELECT MAX(id) FROM bills WHERE branch_code = ${branch.code})`,
+          itemId: line.itemId,
           name: line.name,
           priceFils: line.priceFils,
           qty: line.qty,
@@ -4661,6 +5889,7 @@ async function punchBill(ctx: Ctx, branch: Branch, args: PunchBillArgs) {
   ]);
   const bill = billRows[0];
   if (!bill) throw new Error("Bill could not be saved. Try again.");
+  await snapshotIngredientUsage(ctx, bill.id, branch.code);
   ctx.invalidateQueries();
   return toBill(bill, lineRows);
 }
@@ -5043,6 +6272,9 @@ export const Actions = {
         .min(1, "Enter your Gmail or phone number")
         .max(120),
       password: z.string().min(1, "Enter your password").max(60),
+      // Device/browser label for Settings > Security > Active
+      // Sessions (e.g. "iPhone · Safari"); empty on old apps.
+      device: z.string().trim().max(80).default(""),
     }),
     // pinHash: the branch worker PIN hash for the device, so the
     // PIN pad checks on the device itself with no internet and
@@ -5061,34 +6293,61 @@ export const Actions = {
           "This branch is closed. Login is off for this branch — the manager can open it again in Shop Settings.",
         );
       }
+      // Login Protection (owner order 2026-12-18): repeated
+      // wrong attempts lock this branch login on the server.
+      await requireLoginNotLocked(
+        ctx,
+        loginAttemptKey("branch", branch.code),
+      );
       const stored = await storedPasswordHash(ctx, branch);
+      let loginOk = false;
       if (!stored) {
-        const demoOk =
+        loginOk =
           identifierMatches(
             args.identifier,
             demoBranchEmail(branch),
             demoBranchPhone(branch),
           ) && args.password === demoPassword(branch);
-        if (!demoOk) throw new Error(LOGIN_WRONG);
-        return {
-          branch: { ...branch },
-          token: await demoSessionToken(branch),
-          pinHash: await workerPinHash(ctx, branch),
-        };
+      } else {
+        const email = await storedSetting(ctx, `branchEmail:${branch.code}`);
+        const phone = await storedSetting(ctx, `branchPhone:${branch.code}`);
+        const given = await sha256(
+          `lofty-pos:${branch.code}:${args.password}`,
+        );
+        // A branch whose real password was set before Gmail/phone
+        // login existed has no stored Gmail/phone yet: the correct
+        // password still opens it until the manager sets them.
+        const identityOk =
+          (!email && !phone) ||
+          identifierMatches(args.identifier, email, phone);
+        loginOk = given === stored && identityOk;
       }
-      const email = await storedSetting(ctx, `branchEmail:${branch.code}`);
-      const phone = await storedSetting(ctx, `branchPhone:${branch.code}`);
-      const given = await sha256(`lofty-pos:${branch.code}:${args.password}`);
-      // A branch whose real password was set before Gmail/phone
-      // login existed has no stored Gmail/phone yet: the correct
-      // password still opens it until the manager sets them.
-      const identityOk =
-        (!email && !phone) ||
-        identifierMatches(args.identifier, email, phone);
-      if (given !== stored || !identityOk) throw new Error(LOGIN_WRONG);
+      if (!loginOk) {
+        const lockMs = await recordLoginFailure(ctx, {
+          role: "branch",
+          branchCode: branch.code,
+          branchName: branch.name,
+          identifier: args.identifier,
+        });
+        if (lockMs > 0) throw new Error(loginLockedMessage(lockMs));
+        throw new Error(LOGIN_WRONG);
+      }
+      await recordLoginSuccess(ctx, "branch", branch.code);
+      await logSecurityEvent(ctx, {
+        kind: "login_success",
+        role: "branch",
+        branchCode: branch.code,
+        title: `Lofty ${branch.name} Branch login`,
+        detail: args.device.trim(),
+      });
       return {
         branch: { ...branch },
-        token: await sessionToken(ctx, branch),
+        token: await createAuthSession(
+          ctx,
+          "branch",
+          branch.code,
+          args.device,
+        ),
         pinHash: await workerPinHash(ctx, branch),
       };
     },
@@ -5454,6 +6713,9 @@ export const Actions = {
       lines: z
         .array(
           z.object({
+            // Menu item id for the ingredient-usage snapshot;
+            // 0 from an older queued entry (name match instead).
+            itemId: z.number().int().min(0).max(1000000).default(0),
             name: z.string().trim().min(1).max(80),
             priceFils: z.number().int().min(0).max(1000000),
             qty: z.number().int().min(1).max(999),
@@ -5562,7 +6824,13 @@ export const Actions = {
       "Voids a paid bill so it no longer counts in sales totals; the record stays visible with the written reason. Only the manager can void, remotely: the worker presses Void Bill, the manager enters the manager code in the separate Owner/Manager section (the branch screen only shows masked dots while the manager types), and a correct code approves the request. Voiding then needs that approved request (approvalId) and a written void reason — without either, the bill is not voided. The manager password can also be given directly (managerPassword) instead of an approval.",
     request: z.object({
       ...branchAuth,
-      id: z.number().int().positive(),
+      // Real bill id, or 0 with billClientRef when the bill was
+      // punched offline and only its device clientRef is known;
+      // the server resolves it to the real bill after sync.
+      // Neither one = refused with a clean message, never a
+      // stuck pending entry (owner photo 2026-12-18).
+      id: z.number().int().min(0).default(0),
+      billClientRef: z.string().trim().max(80).default(""),
       managerPassword: z.string().max(60).default(""),
       approvalId: z.number().int().min(0).default(0),
       reason: z
@@ -5570,63 +6838,93 @@ export const Actions = {
         .trim()
         .min(1, "Write the void reason — reason is required.")
         .max(200),
+      // Cancel reason option selected at the branch (Guest
+      // Care / Guest Request / Manager Decision / IR). With
+      // an approval it comes from the approved request.
+      reasonOption: reasonOptionField,
       clientCreatedAt: clientCreatedAtField,
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
       const db = ctx.db<typeof schema>();
+      if (args.id <= 0 && !args.billClientRef)
+        throw new Error(
+          "This bill cannot be identified. Refresh Bills and tap Void Bill on the real bill.",
+        );
       const rows = await db
         .select()
         .from(schema.bills)
         .where(
           and(
-            eq(schema.bills.id, args.id),
+            args.id > 0
+              ? eq(schema.bills.id, args.id)
+              : eq(schema.bills.clientRef, args.billClientRef),
             eq(schema.bills.branchCode, branch.code),
           ),
         )
         .limit(1);
       const bill = rows[0];
-      if (!bill) throw new Error("Bill not found. Bill was not voided.");
+      if (!bill)
+        throw new Error(
+          args.id > 0
+            ? "Bill not found. Bill was not voided."
+            : "This bill is still on this device — sync first, then void it.",
+        );
       // Already void = the work is done. A queued offline void
       // syncing after the void already saved (answer lost, or
       // voided online meanwhile) must clear as synced, not stay
       // pending forever behind a consumed approval.
       if (bill.status === "void") return { ok: true };
       await requireCashInForEntry(ctx, branch, args.clientCreatedAt);
+      let reasonOption = args.reasonOption;
       if (args.approvalId > 0) {
         const approval = await loadVoidApproval(ctx, args.approvalId);
         if (
           !approval ||
           approval.status !== "approved" ||
           approval.branchCode !== branch.code ||
-          approval.billId !== args.id
+          approval.billId !== bill.id
         ) {
           throw new Error(
             "Manager approval is not ready. Bill was not voided — the manager must enter the correct code in the Manager section first.",
           );
         }
+        reasonOption = approval.reasonOption || reasonOption;
       } else if (
-        !(await checkApprovalCode(ctx, "void", args.managerPassword)) &&
-        !(await checkManagerPassword(ctx, args.managerPassword))
+        !(await checkApprovalCodeLimited(
+          ctx,
+          "void",
+          branch,
+          args.managerPassword,
+          "Bill was not voided — only the manager can void a bill.",
+        ))
       ) {
         throw new Error(
-          "Void Bill code is wrong. Bill was not voided — only the manager can void a bill.",
+          "Void Bill code is required. Bill was not voided — only the manager can void a bill.",
         );
       }
       if (bill.status !== "paid") {
         throw new Error("Only a paid bill can be voided.");
+      }
+      // Reason option lazmi hai (owner order 2026-12-18):
+      // Guest Care / Guest Request / Manager Decision / IR —
+      // select kiye baghair Void Bill aage nahi badhta.
+      if (!isApprovalReasonOption(reasonOption)) {
+        throw new Error(
+          "Select the reason first — Guest Care, Guest Request, Manager Decision or IR. Bill was not voided.",
+        );
       }
       await db
         .update(schema.bills)
         .set({
           status: "void",
           closedAt: new Date(),
-          voidReason: args.reason,
+          voidReason: reasonOption,
         })
         .where(
           and(
-            eq(schema.bills.id, args.id),
+            eq(schema.bills.id, bill.id),
             eq(schema.bills.branchCode, branch.code),
             eq(schema.bills.status, "paid"),
           ),
@@ -5637,6 +6935,13 @@ export const Actions = {
           .set({ status: "done", dotCount: 0, updatedAt: new Date() })
           .where(eq(schema.voidApprovals.id, args.approvalId));
       }
+      await logSecurityEvent(ctx, {
+        kind: "void_bill",
+        role: "branch",
+        branchCode: branch.code,
+        title: `Bill voided — Lofty ${branch.name} Branch`,
+        detail: `Bill ${bill.billNo} · BD ${(bill.totalFils / 1000).toFixed(3)} · Reason: ${reasonOption}`,
+      });
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -5648,12 +6953,29 @@ export const Actions = {
       "Worker pressed Void Bill on a paid bill, or Cancel on a Running (open, unpaid) order, at the branch: sends an approval request to the manager's separate Owner/Manager section. The same manager password/code is required for both. The manager enters the code there (from home too); the branch screen shows only masked dots while the manager types. Returns the request id the branch polls for dots and approval.",
     request: z.object({
       ...branchAuth,
-      billId: z.number().int().positive(),
+      // Real bill id, or 0 with billClientRef for a bill punched
+      // offline (device queue): replay order syncs the bill
+      // first, then this request resolves to the real bill —
+      // one live request per bill, never a duplicate. Neither
+      // one = clean refusal, never a stuck "Bill id: Must be
+      // more than 0" pending entry (owner photo 2026-12-18).
+      billId: z.number().int().min(0).default(0),
+      billClientRef: z.string().trim().max(80).default(""),
+      // Cancel reason option selected at the branch before
+      // sending (Void Bill only): Guest Care / Guest
+      // Request / Manager Decision / IR. Required for a
+      // paid bill; Running Order Cancel does not use it.
+      reasonOption: reasonOptionField,
     }),
     response: z.object({
       id: z.number(),
       status: z.string(),
       dotCount: z.number(),
+      // Real bill id this request is for (resolved from
+      // billClientRef for an offline bill), so the branch sheet
+      // voids the real bill after manager approval.
+      billId: z.number(),
+      reasonOption: z.string(),
     }),
     async handler(ctx, args) {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
@@ -5664,20 +6986,41 @@ export const Actions = {
       // Owner/Manager section (demo password until the real one is
       // created), sees this request and approves it there.
       const db = ctx.db<typeof schema>();
+      if (args.billId <= 0 && !args.billClientRef)
+        throw new Error(
+          "This bill cannot be identified. Refresh Bills and tap Void Bill on the real bill.",
+        );
       const billRows = await db
         .select()
         .from(schema.bills)
         .where(
           and(
-            eq(schema.bills.id, args.billId),
+            args.billId > 0
+              ? eq(schema.bills.id, args.billId)
+              : eq(schema.bills.clientRef, args.billClientRef),
             eq(schema.bills.branchCode, branch.code),
           ),
         )
         .limit(1);
       const bill = billRows[0];
-      if (!bill) throw new Error("Bill not found.");
+      if (!bill)
+        throw new Error(
+          args.billId > 0
+            ? "Bill not found."
+            : "This bill is still on this device — sync first, then send the request.",
+        );
       // Paid bill = Void Bill; open order = Running Order Cancel.
       // Both need the same manager approval.
+      // Void Bill par reason option select kiye baghair request
+      // manager ko nahi jati (owner order 2026-12-18).
+      if (
+        bill.status === "paid" &&
+        !isApprovalReasonOption(args.reasonOption)
+      ) {
+        throw new Error(
+          "Select the reason first — Guest Care, Guest Request, Manager Decision or IR.",
+        );
+      }
       if (bill.status !== "paid" && bill.status !== "open") {
         throw new Error(
           bill.status === "void"
@@ -5692,7 +7035,7 @@ export const Actions = {
         .where(
           and(
             eq(schema.voidApprovals.branchCode, branch.code),
-            eq(schema.voidApprovals.billId, args.billId),
+            eq(schema.voidApprovals.billId, bill.id),
           ),
         )
         .orderBy(desc(schema.voidApprovals.id))
@@ -5701,196 +7044,52 @@ export const Actions = {
         ? await loadVoidApproval(ctx, existing[0].id)
         : null;
       if (live && (live.status === "pending" || live.status === "approved")) {
+        // Same live request: the branch's selected reason
+        // option stays on it (updated if re-selected).
+        if (
+          bill.status === "paid" &&
+          args.reasonOption &&
+          args.reasonOption !== live.reasonOption
+        ) {
+          await db
+            .update(schema.voidApprovals)
+            .set({ reasonOption: args.reasonOption, updatedAt: new Date() })
+            .where(eq(schema.voidApprovals.id, live.id));
+          ctx.invalidateQueries();
+        }
         return {
           id: live.id,
           status: live.status,
           dotCount: live.dotCount,
+          billId: bill.id,
+          reasonOption:
+            bill.status === "paid"
+              ? args.reasonOption || live.reasonOption
+              : live.reasonOption,
         };
       }
       const inserted = await db
         .insert(schema.voidApprovals)
-        .values({ branchCode: branch.code, billId: args.billId })
+        .values({
+          branchCode: branch.code,
+          billId: bill.id,
+          reasonOption: bill.status === "paid" ? args.reasonOption : "",
+        })
         .returning({ id: schema.voidApprovals.id });
       ctx.invalidateQueries();
       return {
         id: inserted[0]?.id ?? 0,
         status: "pending",
         dotCount: 0,
+        billId: bill.id,
+        reasonOption: bill.status === "paid" ? args.reasonOption : "",
       };
-    },
-  }),
-
-  // ---- Branch Logout code ON/OFF (owner rule 2026-12-17) ----
-  // The manager switch in Owner/Manager My Account decides:
-  // ON (default) — pressing Logout at the branch opens the
-  // Manager Password / Dashboard / Back sheet (approveBranch
-  // Logout below); the manager password or the separate Branch
-  // Logout code logs the branch out, the worker cannot log out
-  // alone. OFF — the worker presses Logout and logs out
-  // straight away, no password, no sheet. The manager can turn
-  // it ON or OFF any time, and set / change / remove the
-  // Branch Logout code any time in My Account Approval Codes.
-  // Only the manager has the switch — branch, Accounts and
-  // Store Keeper never see or change it. It works before Cash
-  // In and while a short/over Cash Out waits for the manager.
-  // Owner/Manager and Accounts keep their own plain Logout.
-  requestLogoutApproval: defineAction({
-    description:
-      "Legacy remote Branch Logout request (the branch Logout button now follows the manager's Branch Logout ON/OFF switch in My Account: ON opens the Manager Password / Dashboard / Back sheet checked by approveBranchLogout, OFF logs the worker out straight away with no password): when the switch is OFF this approves at once and clears any older waiting logout request; when ON it sends a Branch Logout approval request to the manager's separate Owner/Manager section, the same remote approval as Void Bill, and the manager enters the Branch Logout code there (its own code chosen by the manager in My Account; until a separate code is set, the manager password or manager code approves). Returns the request id the branch polls for dots and approval.",
-    request: z.object({ ...branchAuth }),
-    response: z.object({
-      id: z.number(),
-      status: z.string(),
-      dotCount: z.number(),
-    }),
-    async handler(ctx, args) {
-      const branch = await requireBranch(ctx, args.branchCode, args.token);
-      const db = ctx.db<typeof schema>();
-      // Switch OFF: direct logout, approved at once with no
-      // request row. Any older waiting logout request is
-      // cancelled so the manager never sees a stale one. The
-      // branch saves a punched order into Running Orders first,
-      // then logs out — no password, no sheet.
-      if (!(await branchLogoutCodeRequired(ctx))) {
-        await db
-          .update(schema.voidApprovals)
-          .set({ status: "cancelled", dotCount: 0, updatedAt: new Date() })
-          .where(
-            and(
-              eq(schema.voidApprovals.branchCode, branch.code),
-              eq(schema.voidApprovals.kind, "logout"),
-              eq(schema.voidApprovals.status, "pending"),
-            ),
-          );
-        ctx.invalidateQueries();
-        return { id: 0, status: "approved", dotCount: 0 };
-      }
-      // One live Branch Logout request per branch: reuse a fresh
-      // pending/approved one, so Done + pressing Logout again
-      // reopens the same request (or logs out at once if the
-      // manager already approved while the sheet was closed).
-      const existing = await db
-        .select()
-        .from(schema.voidApprovals)
-        .where(
-          and(
-            eq(schema.voidApprovals.branchCode, branch.code),
-            eq(schema.voidApprovals.kind, "logout"),
-          ),
-        )
-        .orderBy(desc(schema.voidApprovals.id))
-        .limit(1);
-      const live = existing[0]
-        ? await loadVoidApproval(ctx, existing[0].id)
-        : null;
-      if (live && (live.status === "pending" || live.status === "approved")) {
-        return {
-          id: live.id,
-          status: live.status,
-          dotCount: live.dotCount,
-        };
-      }
-      const inserted = await db
-        .insert(schema.voidApprovals)
-        .values({ branchCode: branch.code, billId: 0, kind: "logout" })
-        .returning({ id: schema.voidApprovals.id });
-      ctx.invalidateQueries();
-      return {
-        id: inserted[0]?.id ?? 0,
-        status: "pending",
-        dotCount: 0,
-      };
-    },
-  }),
-
-  // Branch Logout sheet (owner rule 2026-12-17): with the
-  // manager's Branch Logout switch ON, pressing Logout at the
-  // branch opens a sheet — Manager Password field on top, then
-  // Dashboard, then Back. The correct manager password (or the
-  // separate Branch Logout code, if the manager set one in My
-  // Account) typed in that sheet approves the logout here;
-  // Dashboard goes back to the branch dashboard and Back
-  // cancels the logout, both without touching this action.
-  // Switch OFF: no sheet at all — the worker logs out straight
-  // away (and if a sheet was already open when the manager
-  // turned it OFF, this approves without the password, so the
-  // branch is never trapped). Works before Cash In and while a
-  // Cash Out short/over waits.
-  approveBranchLogout: defineAction({
-    description:
-      "Branch Logout sheet check: the manager's Branch Logout ON/OFF switch in My Account decides. ON (default): the worker pressed Logout (header Logout or Logout Branch tile) and the sheet opened with a Manager Password field on top, a Dashboard option below it and a Back option below that — this checks the password typed in the sheet; the correct manager password (demo lofty-manager until the real one is created), or the separate Branch Logout code if the manager set one in My Account, approves and the branch logs out (any punched order saves into Running Orders first), a wrong password keeps the branch logged in. OFF: the worker logs out straight away with no password and no sheet, and this approves without checking. Dashboard returns to the branch dashboard and Back cancels the logout back to the work screen; neither needs a password. Works before Cash In and while a Cash Out short/over approval is waiting.",
-    request: z.object({
-      ...branchAuth,
-      password: z
-        .string()
-        .trim()
-        .min(1, "Enter the manager password")
-        .max(60),
-    }),
-    response: z.object({ ok: z.boolean() }),
-    async handler(ctx, args) {
-      const branch = await requireBranch(ctx, args.branchCode, args.token);
-      // Switch OFF: no code needed at all — approve straight
-      // away, whatever was typed in a sheet opened before the
-      // manager turned it OFF.
-      const ok =
-        !(await branchLogoutCodeRequired(ctx)) ||
-        (await checkManagerPassword(ctx, args.password)) ||
-        (await checkApprovalCode(ctx, "logout", args.password));
-      if (ok) {
-        // Clear any older waiting remote logout request for this
-        // branch, so the manager never sees a stale one.
-        const db = ctx.db<typeof schema>();
-        await db
-          .update(schema.voidApprovals)
-          .set({ status: "cancelled", dotCount: 0, updatedAt: new Date() })
-          .where(
-            and(
-              eq(schema.voidApprovals.branchCode, branch.code),
-              eq(schema.voidApprovals.kind, "logout"),
-              eq(schema.voidApprovals.status, "pending"),
-            ),
-          );
-        ctx.invalidateQueries();
-      }
-      return { ok };
-    },
-  }),
-
-  completeLogoutApproval: defineAction({
-    description:
-      "The manager approved the Branch Logout request and the branch is logging out now (punched order already saved into Running Orders): marks that approved request done so it cannot log the branch out again later. Only an approved Branch Logout request for this same branch can be completed.",
-    request: z.object({
-      ...branchAuth,
-      id: z.number().int().positive(),
-    }),
-    response: z.object({ ok: z.boolean() }),
-    async handler(ctx, args) {
-      const branch = await requireBranch(ctx, args.branchCode, args.token);
-      const row = await loadVoidApproval(ctx, args.id);
-      if (
-        !row ||
-        row.kind !== "logout" ||
-        row.branchCode !== branch.code ||
-        row.status !== "approved"
-      ) {
-        throw new Error(
-          "Manager approval is not ready. Branch was not logged out — the manager must enter the correct Branch Logout code in the Manager section first.",
-        );
-      }
-      const db = ctx.db<typeof schema>();
-      await db
-        .update(schema.voidApprovals)
-        .set({ status: "done", dotCount: 0, updatedAt: new Date() })
-        .where(eq(schema.voidApprovals.id, args.id));
-      ctx.invalidateQueries();
-      return { ok: true };
     },
   }),
 
   requestCashOutApproval: defineAction({
     description:
-      "Worker counted the drawer at Cash Out and the cash is SHORT or OVER against the expected cash: at the BRANCH the sheet shows the amount big and clear (SHORT/OVER by BD X, counted, expected), the worker writes the required Reason / Incident Report there (ABC keyboard below the box) and only then sends this approval request to the manager's separate Owner/Manager section — no reason, no request. Then the Waiting for manager sheet shows (Back and Done on; the worker can leave it; Logout also needs the manager's Branch Logout code), but while the approval is pending every work option stays dim and disabled — punching (Sit & Eat, Pickup Order, Car Pickup, Home Delivery, Advance Order, Punch tab), Cash In and the other home tiles/tabs — and only Cash Out (reopens the sheet) and Logout stay bright, until the manager enters the correct Cash Out code there (from home too; on manager login the pending Cash Out request opens direct in front of the manager with branch, amount and the branch's written reason read-only — no reason box or keyboard on the manager side — the branch shows only masked dots while the manager types the code, then Cash Out saves by itself with the summary bill) or the manager refuses (then the count screen returns for a recount). Reloading or logging the same branch in again while pending returns to the same locked state. An older pending request with no reason yet is completed the same way: reopening Cash Out at the branch shows the reason box and sending saves the reason on that same request. There is no Cancel Request for Cash Out. The counted / expected / difference figures are worked out on the server from the denomination count, and the approval is tied to those exact figures. An exact count (difference 0) needs no manager code and is refused here — Cash Out saves straight away with no approval screen.",
+      "Worker counted the drawer at Cash Out and the cash is SHORT or OVER against the expected cash: at the BRANCH the sheet shows the amount big and clear (SHORT/OVER by BD X, counted, expected), the worker writes the required Reason / Incident Report there (ABC keyboard below the box) and only then sends this approval request to the manager's separate Owner/Manager section — no reason, no request. Then the Waiting for manager sheet shows (Back and Done on; the worker can leave it; Logout is direct, no password), but while the approval is pending every work option stays dim and disabled — punching (Sit & Eat, Pickup Order, Car Pickup, Home Delivery, Advance Order, Punch tab), Cash In and the other home tiles/tabs — and only Cash Out (reopens the sheet) and Logout stay bright, until the manager enters the correct Cash Out code there (from home too; on manager login the pending Cash Out request opens direct in front of the manager with branch, amount and the branch's written reason read-only — no reason box or keyboard on the manager side — the branch shows only masked dots while the manager types the code, then Cash Out saves by itself with the summary bill) or the manager refuses (then the count screen returns for a recount). Reloading or logging the same branch in again while pending returns to the same locked state. An older pending request with no reason yet is completed the same way: reopening Cash Out at the branch shows the reason box and sending saves the reason on that same request. There is no Cancel Request for Cash Out. The counted / expected / difference figures are worked out on the server from the denomination count, and the approval is tied to those exact figures. An exact count (difference 0) needs no manager code and is refused here — Cash Out saves straight away with no approval screen.",
     request: z.object({
       ...branchAuth,
       denominations: z.array(denominationSchema).max(20),
@@ -5899,6 +7098,10 @@ export const Actions = {
       // to complete an older pending request that has none yet;
       // the manager never writes it.
       reason: z.string().trim().max(1000).default(""),
+      // Cancel reason option selected at the branch (Guest
+      // Care / Guest Request / Manager Decision / IR) —
+      // required with the written report before sending.
+      reasonOption: reasonOptionField,
     }),
     response: z.object({
       id: z.number(),
@@ -5907,6 +7110,7 @@ export const Actions = {
       differenceFils: z.number(),
       countedFils: z.number(),
       expectedFils: z.number(),
+      reasonOption: z.string(),
       // The branch's written Reason / Incident Report saved on
       // the request ("" only on an older request not completed
       // at the branch yet).
@@ -5955,11 +7159,18 @@ export const Actions = {
           // pending request also restarts its waiting window, so
           // the manager gets the full time after the branch sends.
           const nextReason = args.reason || live.managerReason;
-          if (args.reason && args.reason !== live.managerReason) {
+          const nextOption = isApprovalReasonOption(args.reasonOption)
+            ? args.reasonOption
+            : live.reasonOption;
+          if (
+            (args.reason && args.reason !== live.managerReason) ||
+            nextOption !== live.reasonOption
+          ) {
             await db
               .update(schema.voidApprovals)
               .set({
-                managerReason: args.reason,
+                managerReason: nextReason,
+                reasonOption: nextOption,
                 ...(live.status === "pending" && !live.managerReason.trim()
                   ? { createdAt: new Date() }
                   : {}),
@@ -5976,6 +7187,7 @@ export const Actions = {
             countedFils: summary.countedFils,
             expectedFils: summary.expectedCashFils,
             reason: nextReason,
+            reasonOption: nextOption,
           };
         }
         await db
@@ -6000,6 +7212,19 @@ export const Actions = {
           "Write the Reason / Incident Report first at the branch — it is required before sending Cash Out to the manager.",
         );
       }
+      const reasonOption = isApprovalReasonOption(args.reasonOption)
+        ? args.reasonOption
+        : live &&
+            (live.status === "pending" ||
+              live.status === "approved" ||
+              live.status === "expired")
+          ? live.reasonOption
+          : "";
+      if (!isApprovalReasonOption(reasonOption)) {
+        throw new Error(
+          "Select the reason first — Guest Care, Guest Request, Manager Decision or IR.",
+        );
+      }
       const inserted = await db
         .insert(schema.voidApprovals)
         .values({
@@ -6010,6 +7235,7 @@ export const Actions = {
           countedFils: summary.countedFils,
           expectedFils: summary.expectedCashFils,
           managerReason: reason,
+          reasonOption,
         })
         .returning({ id: schema.voidApprovals.id });
       ctx.invalidateQueries();
@@ -6021,13 +7247,14 @@ export const Actions = {
         countedFils: summary.countedFils,
         expectedFils: summary.expectedCashFils,
         reason,
+        reasonOption,
       };
     },
   }),
 
   getVoidApproval: defineAction({
     description:
-      "Branch screen polls its manager approval request (Void Bill, Running Order Cancel, Cash Out short/over, or Branch Logout): status (pending/approved/rejected/cancelled/expired/done) and dotCount — how many masked dots to show while the manager types the code in the Manager section. The code itself is never returned. For Cash Out it also returns the branch's written Reason / Incident Report saved on the request (empty on an older request the branch has not completed yet, so the branch sheet shows the reason box there) and the counted / expected / difference figures.",
+      "Branch screen polls its manager approval request (Void Bill, Running Order Cancel, or Cash Out short/over): status (pending/approved/rejected/cancelled/expired/done) and dotCount — how many masked dots to show while the manager types the code in the Manager section. The code itself is never returned. For Cash Out it also returns the branch's written Reason / Incident Report saved on the request (empty on an older request the branch has not completed yet, so the branch sheet shows the reason box there) and the counted / expected / difference figures.",
     request: z.object({
       ...branchAuth,
       id: z.number().int().positive(),
@@ -6035,7 +7262,9 @@ export const Actions = {
     response: z.object({
       status: z.string(),
       dotCount: z.number(),
+      billId: z.number(),
       reason: z.string(),
+      reasonOption: z.string(),
       countedFils: z.number(),
       expectedFils: z.number(),
       differenceFils: z.number(),
@@ -6049,7 +7278,9 @@ export const Actions = {
       return {
         status: row.status,
         dotCount: row.dotCount,
+        billId: row.billId,
         reason: row.kind === "cashout" ? row.managerReason : "",
+        reasonOption: row.reasonOption,
         countedFils: row.kind === "cashout" ? row.countedFils : 0,
         expectedFils: row.kind === "cashout" ? row.expectedFils : 0,
         differenceFils: row.kind === "cashout" ? row.differenceFils : 0,
@@ -6059,7 +7290,7 @@ export const Actions = {
 
   cancelVoidApproval: defineAction({
     description:
-      "Worker pressed Cancel Request on the Void Bill / Running Order Cancel / Branch Logout waiting sheet: cancels that pending manager approval request so it leaves the manager's Manager section. A Cash Out short/over request can never be cancelled from the branch (its waiting sheet has Back and Done, which only close the sheet to Home with work options dim and disabled; only Cash Out and Logout stay bright) — only the manager entering the correct code, or refusing it, ends that pending state.",
+      "Worker pressed Cancel Request on the Void Bill / Running Order Cancel waiting sheet: cancels that pending manager approval request so it leaves the manager's Manager section. A Cash Out short/over request can never be cancelled from the branch (its waiting sheet has Back and Done, which only close the sheet to Home with work options dim and disabled; only Cash Out and Logout stay bright) — only the manager entering the correct code, or refusing it, ends that pending state.",
     request: z.object({
       ...branchAuth,
       id: z.number().int().positive(),
@@ -6099,15 +7330,14 @@ export const Actions = {
 
   listVoidApprovals: defineAction({
     description:
-      "Owner/Manager section: live approval requests from branches waiting for the manager code — Cash Out short/over requests first, then Branch Logout requests (worker pressed Logout at the branch and cannot log out alone; the Branch Logout code here logs the branch out, refusal keeps it logged in), (counted cash SHORT or OVER against the expected cash, with counted / expected / difference figures; on manager login a pending Cash Out request opens direct in front of the manager, showing branch, amount and the branch worker's written Reason / Incident Report read-only (no reason box or keyboard on the manager side), and the manager only enters the Cash Out code to approve or refuse), then Void Bill requests (paid bills) and Running Order Cancel requests (open, unpaid orders), with branch and amount. The manager enters the same manager code here (from home too) to approve any of them.",
+      "Owner/Manager section: live approval requests from branches waiting for the manager code — Cash Out short/over requests first (counted cash SHORT or OVER against the expected cash, with counted / expected / difference figures; on manager login a pending Cash Out request opens direct in front of the manager, showing branch, amount and the branch worker's written Reason / Incident Report read-only (no reason box or keyboard on the manager side), and the manager only enters the Cash Out code to approve or refuse), then Void Bill requests (paid bills) and Running Order Cancel requests (open, unpaid orders), with branch and amount. The manager enters the same manager code here (from home too) to approve any of them.",
     request: z.object({ token: z.string().trim().min(1).max(200) }),
     response: z.object({
       requests: z.array(
         z.object({
           id: z.number(),
-          // "void" = paid bill Void Bill; "cancel" = Running Order
-          // Cancel; "cashout" = Cash Out short/over; "logout" =
-          // Branch Logout (no bill, no amount).
+          // "void" = paid bill Void Bill; "cancel" = Running
+          // Order Cancel; "cashout" = Cash Out short/over.
           kind: z.string(),
           branchCode: z.string(),
           branchName: z.string(),
@@ -6128,6 +7358,10 @@ export const Actions = {
           // has not completed yet — that one cannot be approved
           // until the branch writes it).
           reason: z.string(),
+          // Selected cancel reason option (Void Bill / Cash
+          // Out short/over): Guest Care / Guest Request /
+          // Manager Decision / IR. "" on cancel.
+          reasonOption: z.string(),
           status: z.string(),
           createdAt: z.string(),
         }),
@@ -6156,6 +7390,7 @@ export const Actions = {
         countedFils: number;
         expectedFils: number;
         reason: string;
+        reasonOption: string;
         status: string;
         createdAt: string;
       }[] = [];
@@ -6166,26 +7401,7 @@ export const Actions = {
           r.branchCode,
           await loadBranches(ctx),
         );
-        if (r.kind === "logout") {
-          requests.push({
-            id: r.id,
-            kind: "logout",
-            branchCode: r.branchCode,
-            branchName,
-            billId: 0,
-            billNo: 0,
-            orderType: "Branch Logout",
-            payment: "",
-            totalFils: 0,
-            differenceFils: 0,
-            countedFils: 0,
-            expectedFils: 0,
-            reason: "",
-            status: live.status,
-            createdAt: r.createdAt.toISOString(),
-          });
-          continue;
-        }
+        if (r.kind === "logout") continue;
         if (r.kind === "cashout") {
           requests.push({
             id: r.id,
@@ -6201,6 +7417,7 @@ export const Actions = {
             countedFils: r.countedFils,
             expectedFils: r.expectedFils,
             reason: r.managerReason,
+            reasonOption: r.reasonOption,
             status: live.status,
             createdAt: r.createdAt.toISOString(),
           });
@@ -6228,17 +7445,17 @@ export const Actions = {
           countedFils: 0,
           expectedFils: 0,
           reason: "",
+          reasonOption: r.reasonOption,
           status: live.status,
           createdAt: r.createdAt.toISOString(),
         });
       }
       // Cash Out short/over direct in front of the manager on
-      // login: those requests always list (and auto-open) first,
-      // then Branch Logout (worker waiting to leave), then Void /
-      // Cancel, newest first inside each kind.
+      // login: those requests always list (and auto-open)
+      // first, then Void / Cancel, newest first inside each.
       requests.sort((a, b) => {
         const rank = (r: (typeof requests)[number]) =>
-          r.kind === "cashout" ? 0 : r.kind === "logout" ? 1 : 2;
+          r.kind === "cashout" ? 0 : 1;
         return rank(a) - rank(b) || b.id - a.id;
       });
       return { requests };
@@ -6250,9 +7467,9 @@ export const Actions = {
   // Finance/Accounts — never in a branch login (branch and Store
   // Keeper tokens are refused here). Every manager-related thing
   // lands in the one list: Cash Out short/over problem waiting,
-  // Void Bill / Cancel Order / Branch Logout waiting for the
+  // Void Bill / Cancel Order waiting for the
   // manager code, a bill waiting for the manager, Daily Inventory
-  // sent, Additional Order, Received Inventory, stock sent from
+  // sent, Daily Inventory edited, Received Inventory, stock sent from
   // store waiting to be confirmed, low stock, Purchase Required,
   // refunds still to pay, supplier balance due, void/cancelled
   // bills today, running orders open, waste today, expenses
@@ -6268,7 +7485,7 @@ export const Actions = {
   // list by itself and nothing can go stale or double.
   listManagerNotifications: defineAction({
     description:
-      "Notifications bell with badge count in Owner/Manager, Finance/Accounts and Store Keeper (never a branch): each section gets its own related notifications — Manager: Cash Out short/over waiting, Void Bill / Cancel Order / Branch Logout waiting for the manager code, Daily Inventory sent, Additional Orders, Received Inventory, low stock, Purchase Required, refunds still to pay, supplier balance due, void/cancelled bills today, running orders, waste, expenses, staff check-in not marked, and Daily/Weekly backup notification when the full day/week data is collected; Accounts: finance notifications including the Daily/Weekly backup-complete notification (backup controls stay manager-only); Store Keeper: store notifications only (Additional Orders, Daily Inventory sent, Received Inventory, stock sent waiting, low stock, Purchase Required, waste). Each notification names the section it opens on tap. Download is in the list; clearing needs the manager password (clearManagerNotifications).",
+      "Notifications bell with badge count in Owner/Manager, Finance/Accounts and Store Keeper (never a branch): each section gets its own related notifications — Manager: Cash Out short/over waiting, Void Bill / Cancel Order waiting for the manager code, Daily Inventory sent, Daily Inventory edited, Received Inventory, low stock, Purchase Required, refunds still to pay, supplier balance due, void/cancelled bills today, running orders, waste, expenses, staff check-in not marked, and Daily/Weekly backup notification when the full day/week data is collected; Accounts: finance notifications including the Daily/Weekly backup-complete notification (backup controls stay manager-only); Store Keeper: store notifications only (Daily Inventory sent, Daily Inventory edited, Received Inventory, stock sent waiting, low stock, Purchase Required, waste). Each notification names the section it opens on tap. Download is in the list; clearing needs the Clear Notifications password (clearManagerNotifications; set in Owner/Manager My Account, manager password until a separate one is set).",
     request: z.object({ token: z.string().trim().min(1).max(200) }),
     response: z.object({
       role: z.enum(["manager", "accounts", "store"]),
@@ -6312,14 +7529,18 @@ export const Actions = {
 
   // Clear Notifications (owner order 2026-12-17): download ke
   // baad clear karna chahe to clear ka option — clear ke liye
-  // manager password lazmi hai, har section mein (Manager,
-  // Accounts, Store Keeper). Sirf usi section ki current
+  // Clear Notifications password lazmi hai, har section mein
+  // (Manager, Accounts, Store Keeper). Yeh password
+  // Owner/Manager My Account ke "Clear Notifications Password"
+  // option mein set/change hota hai; jab tak alag password set
+  // nahi, manager password (demo lofty-manager jab tak real
+  // login set nahi) hi chalta hai. Sirf usi section ki current
   // notifications clear hoti hain; nayi notification phir
   // aayegi. Approval card dashboard top par rehta hai, sirf
   // bell list se notification hat-ti hai.
   clearManagerNotifications: defineAction({
     description:
-      "Clears the current notifications list for the caller's section (Owner/Manager, Finance/Accounts or Store Keeper) after download — the manager password is required in every section, and a wrong password clears nothing. Only that section's current notifications clear; new ones still arrive. Branch logins cannot clear notifications.",
+      "Clears the current notifications list for the caller's section (Owner/Manager, Finance/Accounts or Store Keeper) after download — the Clear Notifications password is required in every section (set or changed by the manager in Owner/Manager My Account, Clear Notifications Password; until a separate password is set there, the manager password works, demo lofty-manager until the real manager login is set), and a wrong password clears nothing. Only that section's current notifications clear; new ones still arrive. Branch logins cannot clear notifications.",
     request: z.object({
       token: z.string().trim().min(1).max(200),
       managerPassword: z.string().trim().min(1).max(60),
@@ -6332,9 +7553,17 @@ export const Actions = {
     async handler(ctx, args) {
       const role = await notificationRoleOf(ctx, args.token);
       if (!role) throw new Error("Login has expired. Log in again.");
-      if (!(await checkManagerPassword(ctx, args.managerPassword))) {
+      if (
+        !(await checkClearNotificationsPassword(ctx, args.managerPassword))
+      ) {
+        await logSecurityEvent(ctx, {
+          kind: "clear_notifications_failed",
+          role,
+          title: "Clear Notifications refused — wrong password",
+          detail: `${SECURITY_ROLE_LABELS[role]} section. Nothing was cleared.`,
+        });
         throw new Error(
-          "Manager password is wrong — notifications were not cleared.",
+          "Clear Notifications password is wrong — notifications were not cleared.",
         );
       }
       const current = await buildNotifications(ctx, role);
@@ -6345,6 +7574,12 @@ export const Actions = {
         `notificationsCleared:${role}`,
         JSON.stringify([...cleared].slice(-500)),
       );
+      await logSecurityEvent(ctx, {
+        kind: "clear_notifications",
+        role,
+        title: "Notifications cleared",
+        detail: `${SECURITY_ROLE_LABELS[role]} section · ${current.length} notification${current.length === 1 ? "" : "s"} cleared.`,
+      });
       return { ok: true, role, clearedCount: current.length };
     },
   }),
@@ -6376,7 +7611,7 @@ export const Actions = {
 
   approveVoidApproval: defineAction({
     description:
-      "Manager entered the code in the Owner/Manager section for a branch approval request (Void Bill, Running Order Cancel, Cash Out short/over, or Branch Logout). Each action has its own code, chosen by the manager in My Account: once chosen, only that action's code approves it; until then the manager password (demo password lofty-manager until the real one is created) or the manager code (shown only in My Account) approves. A correct code opens the branch reason options, lets the short/over Cash Out save, or logs the branch out. Cash Out short/over can only be approved when the branch worker's written Reason / Incident Report is already on the request (written at the branch before sending; the manager side has no reason box or keyboard) — an older request without it is refused here until the branch completes it, and the reason then saves on the Cash Out record for the Manager dashboard detail, never on the branch receipt. A wrong code keeps the request waiting and clears the dots on the branch screen.",
+      "Manager entered the code in the Owner/Manager section for a branch approval request (Void Bill, Running Order Cancel, or Cash Out short/over). Each action has its own code, chosen by the manager in My Account: once chosen, only that action's code approves it; until then the manager password (demo password lofty-manager until the real one is created) or the manager code (shown only in My Account) approves. A correct code opens the branch reason options or lets the short/over Cash Out save. Cash Out short/over can only be approved when the branch worker's written Reason / Incident Report is already on the request (written at the branch before sending; the manager side has no reason box or keyboard) — an older request without it is refused here until the branch completes it, and the reason then saves on the Cash Out record for the Manager dashboard detail, never on the branch receipt. A wrong code keeps the request waiting, clears the dots on the branch screen, and counts toward the approval-code lockout: 5 wrong codes lock that code for that branch for 15 minutes.",
     request: z.object({
       token: z.string().trim().min(1).max(200),
       id: z.number().int().positive(),
@@ -6386,16 +7621,16 @@ export const Actions = {
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
       const row = await loadVoidApproval(ctx, args.id);
-      if (!row || row.status !== "pending") {
+      if (!row || row.status !== "pending" || row.kind === "logout") {
         throw new Error(
-          "This request is no longer waiting. The worker must press Void Bill / Cancel / Cash Out / Logout again.",
+          "This request is no longer waiting. The worker must press Void Bill / Cancel / Cash Out again.",
         );
       }
       const db = ctx.db<typeof schema>();
-      // Which action's code this request needs: Cash Out short/over
-      // and Branch Logout have their own, a paid bill is Void Bill,
-      // an open order is Running Order Cancel — each code is chosen
-      // separately by the manager in My Account.
+      // Which action's code this request needs: Cash Out
+      // short/over has its own, a paid bill is Void Bill, an
+      // open order is Running Order Cancel — each code is
+      // chosen separately by the manager in My Account.
       // Cash Out short/over: the Reason / Incident Report is
       // written by the worker at the BRANCH before sending; the
       // manager only enters the code. An older request with no
@@ -6407,8 +7642,23 @@ export const Actions = {
           "The branch has not written the Reason / Incident Report yet — the worker must write it at the branch Cash Out screen first. Cash Out was not approved.",
         );
       }
-      let kind: ApprovalKind =
-        row.kind === "logout" ? "logout" : "cashout";
+      // Offline Cash Out review record (already saved on sync):
+      // the exact-on-device case has no reason option selected,
+      // so it must still be clearable by the manager — otherwise
+      // it stayed pending forever and only Refuse cleared it.
+      const isOfflineReview =
+        row.kind === "cashout" &&
+        row.managerReason.startsWith("OFFLINE CASH OUT — MANAGER REVIEW:");
+      if (
+        row.kind === "cashout" &&
+        !isOfflineReview &&
+        !isApprovalReasonOption(row.reasonOption)
+      ) {
+        throw new Error(
+          "The branch has not selected the reason yet — Guest Care, Guest Request, Manager Decision or IR must be selected at the branch Cash Out screen first. Cash Out was not approved.",
+        );
+      }
+      let kind: ApprovalKind = "cashout";
       if (row.kind === "bill") {
         const billRows = await db
           .select()
@@ -6417,24 +7667,51 @@ export const Actions = {
           .limit(1);
         kind = billRows[0]?.status === "open" ? "cancel" : "void";
       }
+      await requireApprovalNotLocked(
+        ctx,
+        kind,
+        row.branchCode,
+        APPROVAL_KIND_LABELS[kind],
+      );
       const correct = await checkApprovalCode(ctx, kind, args.code);
       if (!correct) {
         await db
           .update(schema.voidApprovals)
           .set({ dotCount: 0, updatedAt: new Date() })
           .where(eq(schema.voidApprovals.id, args.id));
+        const branches = await loadBranches(ctx);
+        const { lockMs, triesLeft } = await recordApprovalFailure(ctx, {
+          kind,
+          branchCode: row.branchCode,
+          branchName: branchNameOf(row.branchCode, branches),
+          label: APPROVAL_KIND_LABELS[kind],
+        });
+        if (lockMs > 0)
+          throw new Error(
+            approvalLockedMessage(APPROVAL_KIND_LABELS[kind], lockMs),
+          );
         throw new Error(
-          `${APPROVAL_KIND_LABELS[kind]} code is wrong. Not approved — enter the correct ${APPROVAL_KIND_LABELS[kind]} code (chosen in My Account, or the manager password / manager code if no separate code is set).`,
+          `${APPROVAL_KIND_LABELS[kind]} code is wrong. Not approved — enter the correct ${APPROVAL_KIND_LABELS[kind]} code (chosen in My Account, or the manager password / manager code if no separate code is set). ${triesLeft} ${triesLeft === 1 ? "try" : "tries"} left before the code locks for ${APPROVAL_LOCK_MINUTES} minutes.`,
         );
       }
+      await clearApprovalFailures(ctx, kind, row.branchCode);
       await db
         .update(schema.voidApprovals)
         .set({
-          status: "approved",
+          // A reviewed offline Cash Out is finished work (done),
+          // not an approval waiting for the branch to save.
+          status: isOfflineReview ? "done" : "approved",
           dotCount: 0,
           updatedAt: new Date(),
         })
         .where(eq(schema.voidApprovals.id, args.id));
+      await logSecurityEvent(ctx, {
+        kind: "approval_approved",
+        role: "manager",
+        branchCode: row.branchCode,
+        title: `${APPROVAL_KIND_LABELS[kind]} approved`,
+        detail: `Lofty ${branchNameOf(row.branchCode, await loadBranches(ctx))} Branch${row.reasonOption ? ` · Reason: ${row.reasonOption}` : ""}${isOfflineReview ? " · Offline Cash Out review" : ""}`,
+      });
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -6442,7 +7719,7 @@ export const Actions = {
 
   rejectVoidApproval: defineAction({
     description:
-      "Manager refused a branch approval request (Void Bill, Running Order Cancel, Cash Out short/over, or Branch Logout) from the Owner/Manager section: the branch screen shows the refusal and the bill stays paid / the order stays open / the Cash Out does not save / the branch stays logged in.",
+      "Manager refused a branch approval request (Void Bill, Running Order Cancel, or Cash Out short/over) from the Owner/Manager section: the branch screen shows the refusal and the bill stays paid / the order stays open / the Cash Out does not save.",
     request: z.object({
       token: z.string().trim().min(1).max(200),
       id: z.number().int().positive(),
@@ -6451,6 +7728,7 @@ export const Actions = {
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
       const db = ctx.db<typeof schema>();
+      const row = await loadVoidApproval(ctx, args.id);
       await db
         .update(schema.voidApprovals)
         .set({ status: "rejected", dotCount: 0, updatedAt: new Date() })
@@ -6460,6 +7738,19 @@ export const Actions = {
             eq(schema.voidApprovals.status, "pending"),
           ),
         );
+      if (row && row.status === "pending") {
+        const label =
+          row.kind === "cashout"
+            ? "Cash Out (Short / Over)"
+            : "Void Bill / Running Order Cancel";
+        await logSecurityEvent(ctx, {
+          kind: "approval_rejected",
+          role: "manager",
+          branchCode: row.branchCode,
+          title: `${label} refused`,
+          detail: `Lofty ${branchNameOf(row.branchCode, await loadBranches(ctx))} Branch`,
+        });
+      }
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -6668,6 +7959,9 @@ export const Actions = {
       lines: z
         .array(
           z.object({
+            // Menu item id for the ingredient-usage snapshot;
+            // 0 from an older queued entry (name match instead).
+            itemId: z.number().int().min(0).max(1000000).default(0),
             name: z.string().trim().min(1).max(80),
             priceFils: z.number().int().min(0).max(1000000),
             qty: z.number().int().min(1).max(999),
@@ -6730,6 +8024,7 @@ export const Actions = {
       for (const line of args.lines) {
         await db.insert(schema.billLines).values({
           billId: bill.id,
+          itemId: line.itemId,
           name: line.name,
           priceFils: line.priceFils,
           qty: line.qty,
@@ -6809,8 +8104,10 @@ export const Actions = {
             ),
           )
           .limit(1);
-        if (existing[0])
+        if (existing[0]) {
+          await snapshotIngredientUsage(ctx, existing[0].id, branch.code);
           return { bill: await billWithLines(ctx, existing[0].id) };
+        }
       }
       await requireCashInForEntry(ctx, branch, args.clientCreatedAt);
       if (args.id <= 0 && !args.orderClientRef)
@@ -6846,8 +8143,10 @@ export const Actions = {
             ),
           )
           .limit(1);
-        if (doneRows[0])
+        if (doneRows[0]) {
+          await snapshotIngredientUsage(ctx, doneRows[0].id, branch.code);
           return { bill: await billWithLines(ctx, doneRows[0].id) };
+        }
         throw new Error("This order is not open anymore. Refresh Running Orders.");
       }
       const resolved = resolvePayment(
@@ -6873,6 +8172,9 @@ export const Actions = {
           closedAt: clientDate(args.clientCreatedAt),
         })
         .where(eq(schema.bills.id, order.id));
+      // Settled now: ingredient usage snapshots here, never
+      // while the order was running/unpaid.
+      await snapshotIngredientUsage(ctx, order.id, branch.code);
       ctx.invalidateQueries();
       return { bill: await billWithLines(ctx, order.id) };
     },
@@ -6883,7 +8185,12 @@ export const Actions = {
       "Cancels a Running (open, unpaid) order — the same manager approval as Void Bill is required: the worker presses Cancel, the manager enters the manager code in the separate Owner/Manager section (the branch screen only shows masked dots while the manager types), and cancelling then needs that approved request (approvalId) and a written cancel reason — without either, the order is not cancelled. The manager password can also be given directly (managerPassword) instead of an approval. The order leaves Running Orders and is kept as a cancelled order with its reason. Settled bills are never touched.",
     request: z.object({
       ...branchAuth,
-      id: z.number().int().positive(),
+      // Real order id, or 0 with orderClientRef / billClientRef
+      // for a Running Order saved offline; neither = clean
+      // refusal, never a stuck pending entry.
+      id: z.number().int().min(0).default(0),
+      orderClientRef: z.string().trim().max(80).default(""),
+      billClientRef: z.string().trim().max(80).default(""),
       managerPassword: z.string().max(60).default(""),
       approvalId: z.number().int().min(0).default(0),
       reason: z
@@ -6897,16 +8204,24 @@ export const Actions = {
     async handler(ctx, args) {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
       const db = ctx.db<typeof schema>();
+      const orderRef = args.orderClientRef || args.billClientRef;
+      if (args.id <= 0 && !orderRef)
+        throw new Error(
+          "This order cannot be identified. Refresh Running Orders and tap Cancel on the real order.",
+        );
       const anyRows = await db
         .select()
         .from(schema.bills)
         .where(
           and(
-            eq(schema.bills.id, args.id),
+            args.id > 0
+              ? eq(schema.bills.id, args.id)
+              : eq(schema.bills.clientRef, orderRef),
             eq(schema.bills.branchCode, branch.code),
           ),
         )
         .limit(1);
+      const orderId = anyRows[0]?.id ?? 0;
       // Already cancelled = done; a queued offline cancel
       // syncing late clears as synced (same as Void Bill).
       if (anyRows[0]?.status === "cancelled") return { ok: true };
@@ -6917,18 +8232,23 @@ export const Actions = {
           !approval ||
           approval.status !== "approved" ||
           approval.branchCode !== branch.code ||
-          approval.billId !== args.id
+          approval.billId !== orderId
         ) {
           throw new Error(
             "Manager approval is not ready. Order was not cancelled — the manager must enter the correct code in the Manager section first.",
           );
         }
       } else if (
-        !(await checkApprovalCode(ctx, "cancel", args.managerPassword)) &&
-        !(await checkManagerPassword(ctx, args.managerPassword))
+        !(await checkApprovalCodeLimited(
+          ctx,
+          "cancel",
+          branch,
+          args.managerPassword,
+          "Order was not cancelled — only the manager can cancel a running order.",
+        ))
       ) {
         throw new Error(
-          "Running Order Cancel code is wrong. Order was not cancelled — only the manager can cancel a running order.",
+          "Running Order Cancel code is required. Order was not cancelled — only the manager can cancel a running order.",
         );
       }
       const rows = await db
@@ -6936,7 +8256,7 @@ export const Actions = {
         .from(schema.bills)
         .where(
           and(
-            eq(schema.bills.id, args.id),
+            eq(schema.bills.id, orderId),
             eq(schema.bills.branchCode, branch.code),
             eq(schema.bills.status, "open"),
           ),
@@ -6956,7 +8276,7 @@ export const Actions = {
         })
         .where(
           and(
-            eq(schema.bills.id, args.id),
+            eq(schema.bills.id, orderId),
             eq(schema.bills.branchCode, branch.code),
             eq(schema.bills.status, "open"),
           ),
@@ -6967,6 +8287,13 @@ export const Actions = {
           .set({ status: "done", dotCount: 0, updatedAt: new Date() })
           .where(eq(schema.voidApprovals.id, args.approvalId));
       }
+      await logSecurityEvent(ctx, {
+        kind: "cancel_order",
+        role: "branch",
+        branchCode: branch.code,
+        title: `Running order cancelled — Lofty ${branch.name} Branch`,
+        detail: `Bill ${rows[0]?.billNo ?? orderId} · BD ${((rows[0]?.totalFils ?? 0) / 1000).toFixed(3)} · Reason: ${args.reason}`,
+      });
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -7025,6 +8352,74 @@ export const Actions = {
     },
   }),
 
+  branchHeartbeat: defineAction({
+    description:
+      "Branch device heartbeat while the branch login session is active (every 20 seconds, and on reconnect): the server records the branch as online with its last-seen time. If heartbeats stop for over 60 seconds the Owner/Manager bell shows one '<Branch> Branch is offline' notification with badge and sound; when heartbeats resume it shows one '<Branch> Branch is back online'. One presence row per branch, so refresh, multiple tabs/devices and reconnect retries never duplicate either notification. A clean Branch Logout sends state logout and no offline notification follows. Manager Branches shows Online/Offline and last seen from the same record.",
+    request: z.object({
+      ...branchAuth,
+      state: z.enum(["online", "logout"]).default("online"),
+    }),
+    response: z.object({ ok: z.boolean(), status: z.string() }),
+    async handler(ctx, args) {
+      const branch = await requireBranch(ctx, args.branchCode, args.token);
+      const db = ctx.db<typeof schema>();
+      const now = new Date();
+      const rows = await db
+        .select()
+        .from(schema.branchPresence)
+        .where(eq(schema.branchPresence.branchCode, branch.code))
+        .limit(1);
+      const prev = rows[0];
+      if (args.state === "logout") {
+        const values = {
+          branchCode: branch.code,
+          state: "logout" as const,
+          lastSeenAt: now,
+          lastOfflineAt: prev?.lastOfflineAt ?? null,
+          lastOnlineAt: prev?.lastOnlineAt ?? null,
+          updatedAt: now,
+        };
+        if (prev) {
+          await db
+            .update(schema.branchPresence)
+            .set(values)
+            .where(eq(schema.branchPresence.branchCode, branch.code));
+        } else {
+          await db.insert(schema.branchPresence).values(values);
+        }
+        return { ok: true, status: "logout" };
+      }
+      // Wapas online: pehle heartbeat se gap threshold se
+      // zyada tha aur clean logout nahi tha, to offline +
+      // back-online transition ek hi dafa record hota hai.
+      const wasOffline =
+        prev &&
+        prev.state !== "logout" &&
+        now.getTime() - prev.lastSeenAt.getTime() >
+          BRANCH_OFFLINE_AFTER_MS;
+      const values = {
+        branchCode: branch.code,
+        state: "online" as const,
+        lastSeenAt: now,
+        lastOfflineAt: wasOffline
+          ? new Date(prev.lastSeenAt.getTime() + BRANCH_OFFLINE_AFTER_MS)
+          : (prev?.lastOfflineAt ?? null),
+        lastOnlineAt: wasOffline ? now : (prev?.lastOnlineAt ?? null),
+        updatedAt: now,
+      };
+      if (prev) {
+        await db
+          .update(schema.branchPresence)
+          .set(values)
+          .where(eq(schema.branchPresence.branchCode, branch.code));
+      } else {
+        await db.insert(schema.branchPresence).values(values);
+      }
+      if (wasOffline) ctx.invalidateQueries();
+      return { ok: true, status: "online" };
+    },
+  }),
+
   verifyWorkerPin: defineAction({
     description:
       "Checks the worker PIN for the logged-in branch (for now 123; only the manager changes it, in the Manager dashboard Worker PIN section); clicking Cash In and every punching option asks for it first, and only the correct PIN opens the option.",
@@ -7053,9 +8448,28 @@ export const Actions = {
     }),
     response: z.object({ ok: z.boolean(), needsSetup: z.boolean() }),
     async handler(ctx, args) {
-      await requireBranch(ctx, args.branchCode, args.token);
+      const branch = await requireBranch(ctx, args.branchCode, args.token);
+      await requireApprovalNotLocked(
+        ctx,
+        "managerPassword",
+        branch.code,
+        "Manager",
+      );
+      const ok = await checkManagerPassword(ctx, args.password);
+      if (ok) {
+        await clearApprovalFailures(ctx, "managerPassword", branch.code);
+      } else {
+        const { lockMs } = await recordApprovalFailure(ctx, {
+          kind: "managerPassword",
+          branchCode: branch.code,
+          branchName: branch.name,
+          label: "Manager",
+        });
+        if (lockMs > 0)
+          throw new Error(approvalLockedMessage("Manager", lockMs));
+      }
       return {
-        ok: await checkManagerPassword(ctx, args.password),
+        ok,
         needsSetup: (await storedManagerPasswordHash(ctx)) === null,
       };
     },
@@ -7069,10 +8483,14 @@ export const Actions = {
     description:
       "Tells whether the manager is still on the demo login. Until the manager sets the real Gmail/phone + password in My Account, the small demo login shown on the Owner/Manager login screen (demo Gmail/phone + demo password) opens the dashboard for checking; setting the real login stops the demo.",
     request: z.object({}),
-    response: z.object({ needsSetup: z.boolean() }),
+    response: z.object({
+      needsSetup: z.boolean(),
+      twoFactorEnabled: z.boolean(),
+    }),
     async handler(ctx) {
       return {
         needsSetup: (await storedManagerPasswordHash(ctx)) === null,
+        twoFactorEnabled: await managerTwoFactorEnabled(ctx),
       };
     },
   }),
@@ -7086,10 +8504,8 @@ export const Actions = {
         .trim()
         .min(1, "Enter the manager code")
         .max(40),
-      password: z
-        .string()
-        .min(4, "Manager password must be at least 4 characters")
-        .max(60),
+      password: z.string().min(1, "Enter the new manager password").max(60),
+      device: z.string().trim().max(80).default(""),
     }),
     response: z.object({ token: z.string() }),
     async handler(ctx, args) {
@@ -7106,6 +8522,7 @@ export const Actions = {
           "Code is wrong. Manager password was not created — enter the manager code shown in My Account in the Manager dashboard.",
         );
       }
+      requireStrongPassword(args.password, "manager password");
       const db = ctx.db<typeof schema>();
       const value = await sha256(
         `lofty-pos:manager-password:${args.password}`,
@@ -7113,8 +8530,17 @@ export const Actions = {
       await db
         .insert(schema.settings)
         .values({ key: "managerPassword", value });
+      await revokeSessions(ctx, { role: "manager" });
+      await logSecurityEvent(ctx, {
+        kind: "password_changed",
+        role: "manager",
+        title: "Manager password created",
+        detail: "The demo manager login no longer works.",
+      });
       ctx.invalidateQueries();
-      return { token: await managerSessionToken(ctx) };
+      return {
+        token: await createAuthSession(ctx, "manager", "", args.device),
+      };
     },
   }),
 
@@ -7128,29 +8554,78 @@ export const Actions = {
         .min(1, "Enter your Gmail or phone number")
         .max(120),
       password: z.string().min(1, "Enter your password").max(60),
+      // Two-factor code (authenticator app), only when the
+      // manager turned 2FA on in Settings > Security. Empty
+      // first: a correct password then answers
+      // twoFactorRequired and the login screen asks the code.
+      totpCode: z.string().trim().max(10).default(""),
+      device: z.string().trim().max(80).default(""),
     }),
-    response: z.object({ token: z.string() }),
+    response: z.object({
+      token: z.string(),
+      twoFactorRequired: z.boolean(),
+      twoFactorEnabled: z.boolean(),
+    }),
     async handler(ctx, args) {
+      await requireLoginNotLocked(ctx, loginAttemptKey("manager"));
       const stored = await storedManagerPasswordHash(ctx);
+      let loginOk = false;
       if (!stored) {
-        const demoOk =
+        loginOk =
           identifierMatches(
             args.identifier,
             MANAGER_DEMO_EMAIL,
             MANAGER_DEMO_PHONE,
           ) && args.password === MANAGER_DEMO_PASSWORD;
-        if (!demoOk) throw new Error(LOGIN_WRONG);
-        return { token: await managerSessionToken(ctx) };
+      } else {
+        const email = await storedSetting(ctx, "managerEmail");
+        const phone = await storedSetting(ctx, "managerPhone");
+        const identityOk =
+          (!email && !phone) ||
+          identifierMatches(args.identifier, email, phone);
+        loginOk =
+          identityOk &&
+          (await checkManagerPassword(ctx, args.password));
       }
-      const email = await storedSetting(ctx, "managerEmail");
-      const phone = await storedSetting(ctx, "managerPhone");
-      const identityOk =
-        (!email && !phone) ||
-        identifierMatches(args.identifier, email, phone);
-      if (!identityOk || !(await checkManagerPassword(ctx, args.password))) {
+      if (!loginOk) {
+        const lockMs = await recordLoginFailure(ctx, {
+          role: "manager",
+          identifier: args.identifier,
+        });
+        if (lockMs > 0) throw new Error(loginLockedMessage(lockMs));
         throw new Error(LOGIN_WRONG);
       }
-      return { token: await managerSessionToken(ctx) };
+      // Two-factor authentication (owner order 2026-12-18):
+      // password correct is not enough while 2FA is ON.
+      if (await managerTwoFactorEnabled(ctx)) {
+        if (!args.totpCode) {
+          return { token: "", twoFactorRequired: true, twoFactorEnabled: true };
+        }
+        const secret = await securitySetting(ctx, "totpSecret");
+        if (!(await verifyTotp(secret, args.totpCode))) {
+          const lockMs = await recordLoginFailure(ctx, {
+            role: "manager",
+            identifier: args.identifier,
+            twoFactor: true,
+          });
+          if (lockMs > 0) throw new Error(loginLockedMessage(lockMs));
+          throw new Error(
+            "Two-factor code is wrong. Open your authenticator app and enter the current 6-digit code.",
+          );
+        }
+      }
+      await recordLoginSuccess(ctx, "manager");
+      await logSecurityEvent(ctx, {
+        kind: "login_success",
+        role: "manager",
+        title: "Owner / Manager login",
+        detail: args.device.trim(),
+      });
+      return {
+        token: await createAuthSession(ctx, "manager", "", args.device),
+        twoFactorRequired: false,
+        twoFactorEnabled: await managerTwoFactorEnabled(ctx),
+      };
     },
   }),
 
@@ -7158,10 +8633,18 @@ export const Actions = {
     description:
       "Checks a saved Owner/Manager session token; separate from branch login sessions.",
     request: z.object({ token: z.string().trim().min(1).max(200) }),
-    response: z.object({ ok: z.boolean() }),
+    response: z.object({
+      ok: z.boolean(),
+      autoLockMinutes: z.number(),
+      twoFactorEnabled: z.boolean(),
+    }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
-      return { ok: true };
+      return {
+        ok: true,
+        autoLockMinutes: await managerAutoLockMinutes(ctx),
+        twoFactorEnabled: await managerTwoFactorEnabled(ctx),
+      };
     },
   }),
 
@@ -7188,29 +8671,48 @@ export const Actions = {
         .min(1, "Enter your Gmail or phone number")
         .max(120),
       password: z.string().min(1, "Enter your password").max(60),
+      device: z.string().trim().max(80).default(""),
     }),
     response: z.object({ token: z.string() }),
     async handler(ctx, args) {
+      await requireLoginNotLocked(ctx, loginAttemptKey("accounts"));
       const stored = await storedAccountsPasswordHash(ctx);
+      let loginOk = false;
       if (!stored) {
-        const demoOk =
+        loginOk =
           identifierMatches(
             args.identifier,
             ACCOUNTS_DEMO_EMAIL,
             ACCOUNTS_DEMO_PHONE,
           ) && args.password === ACCOUNTS_DEMO_PASSWORD;
-        if (!demoOk) throw new Error(LOGIN_WRONG);
-        return { token: await accountsSessionToken(ctx) };
+      } else {
+        const email = await storedSetting(ctx, "accountsEmail");
+        const phone = await storedSetting(ctx, "accountsPhone");
+        const identityOk =
+          (!email && !phone) ||
+          identifierMatches(args.identifier, email, phone);
+        loginOk =
+          identityOk &&
+          (await checkAccountsPassword(ctx, args.password));
       }
-      const email = await storedSetting(ctx, "accountsEmail");
-      const phone = await storedSetting(ctx, "accountsPhone");
-      const identityOk =
-        (!email && !phone) ||
-        identifierMatches(args.identifier, email, phone);
-      if (!identityOk || !(await checkAccountsPassword(ctx, args.password))) {
+      if (!loginOk) {
+        const lockMs = await recordLoginFailure(ctx, {
+          role: "accounts",
+          identifier: args.identifier,
+        });
+        if (lockMs > 0) throw new Error(loginLockedMessage(lockMs));
         throw new Error(LOGIN_WRONG);
       }
-      return { token: await accountsSessionToken(ctx) };
+      await recordLoginSuccess(ctx, "accounts");
+      await logSecurityEvent(ctx, {
+        kind: "login_success",
+        role: "accounts",
+        title: "Accounts login",
+        detail: args.device.trim(),
+      });
+      return {
+        token: await createAuthSession(ctx, "accounts", "", args.device),
+      };
     },
   }),
 
@@ -7364,14 +8866,13 @@ export const Actions = {
       }
       const identity = validateLoginIdentity(args.email, args.phone);
       const stored = await storedAccountsPasswordHash(ctx);
-      if (!stored && args.newPassword.length < 4) {
+      if (!stored && !args.newPassword) {
         throw new Error(
-          "Set a new Accounts password (at least 4 characters) with the Gmail / phone number. The Accounts demo login then stops.",
+          "Set a new Accounts password with the Gmail / phone number. The Accounts demo login then stops.",
         );
       }
-      if (args.newPassword && args.newPassword.length < 4) {
-        throw new Error("New Accounts password must be at least 4 characters.");
-      }
+      if (args.newPassword)
+        requireStrongPassword(args.newPassword, "Accounts password");
       await saveSetting(ctx, "accountsEmail", identity.email);
       await saveSetting(ctx, "accountsPhone", identity.phone);
       if (args.newPassword) {
@@ -7379,7 +8880,16 @@ export const Actions = {
           `lofty-pos:accounts-password:${args.newPassword}`,
         );
         await saveSetting(ctx, "accountsPassword", value);
+        await revokeSessions(ctx, { role: "accounts" });
       }
+      await logSecurityEvent(ctx, {
+        kind: "password_changed",
+        role: "manager",
+        title: "Accounts login changed",
+        detail: args.newPassword
+          ? "New Accounts password set by Owner / Manager."
+          : "Accounts Gmail / phone changed by Owner / Manager.",
+      });
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -7408,29 +8918,47 @@ export const Actions = {
         .min(1, "Enter your Gmail or phone number")
         .max(120),
       password: z.string().min(1, "Enter your password").max(60),
+      device: z.string().trim().max(80).default(""),
     }),
     response: z.object({ token: z.string() }),
     async handler(ctx, args) {
+      await requireLoginNotLocked(ctx, loginAttemptKey("store"));
       const stored = await storedStorePasswordHash(ctx);
+      let loginOk = false;
       if (!stored) {
-        const demoOk =
+        loginOk =
           identifierMatches(
             args.identifier,
             STORE_DEMO_EMAIL,
             STORE_DEMO_PHONE,
           ) && args.password === STORE_DEMO_PASSWORD;
-        if (!demoOk) throw new Error(LOGIN_WRONG);
-        return { token: await storeSessionToken(ctx) };
+      } else {
+        const email = await storedSetting(ctx, "storeEmail");
+        const phone = await storedSetting(ctx, "storePhone");
+        const identityOk =
+          (!email && !phone) ||
+          identifierMatches(args.identifier, email, phone);
+        loginOk =
+          identityOk && (await checkStorePassword(ctx, args.password));
       }
-      const email = await storedSetting(ctx, "storeEmail");
-      const phone = await storedSetting(ctx, "storePhone");
-      const identityOk =
-        (!email && !phone) ||
-        identifierMatches(args.identifier, email, phone);
-      if (!identityOk || !(await checkStorePassword(ctx, args.password))) {
+      if (!loginOk) {
+        const lockMs = await recordLoginFailure(ctx, {
+          role: "store",
+          identifier: args.identifier,
+        });
+        if (lockMs > 0) throw new Error(loginLockedMessage(lockMs));
         throw new Error(LOGIN_WRONG);
       }
-      return { token: await storeSessionToken(ctx) };
+      await recordLoginSuccess(ctx, "store");
+      await logSecurityEvent(ctx, {
+        kind: "login_success",
+        role: "store",
+        title: "Store Keeper login",
+        detail: args.device.trim(),
+      });
+      return {
+        token: await createAuthSession(ctx, "store", "", args.device),
+      };
     },
   }),
 
@@ -7468,14 +8996,13 @@ export const Actions = {
       }
       const identity = validateLoginIdentity(args.email, args.phone);
       const stored = await storedStorePasswordHash(ctx);
-      if (!stored && args.newPassword.length < 4) {
+      if (!stored && !args.newPassword) {
         throw new Error(
-          "Set a new Store Keeper password (at least 4 characters) with the Gmail / phone number. The Store Keeper demo login then stops.",
+          "Set a new Store Keeper password with the Gmail / phone number. The Store Keeper demo login then stops.",
         );
       }
-      if (args.newPassword && args.newPassword.length < 4) {
-        throw new Error("New Store Keeper password must be at least 4 characters.");
-      }
+      if (args.newPassword)
+        requireStrongPassword(args.newPassword, "Store Keeper password");
       await saveSetting(ctx, "storeEmail", identity.email);
       await saveSetting(ctx, "storePhone", identity.phone);
       if (args.newPassword) {
@@ -7483,7 +9010,16 @@ export const Actions = {
           `lofty-pos:store-password:${args.newPassword}`,
         );
         await saveSetting(ctx, "storePassword", value);
+        await revokeSessions(ctx, { role: "store" });
       }
+      await logSecurityEvent(ctx, {
+        kind: "password_changed",
+        role: "manager",
+        title: "Store Keeper login changed",
+        detail: args.newPassword
+          ? "New Store Keeper password set by Owner / Manager."
+          : "Store Keeper Gmail / phone changed by Owner / Manager.",
+      });
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -7491,14 +9027,14 @@ export const Actions = {
 
   getManagerDashboard: defineAction({
     description:
-      "Owner/Manager dashboard (separate from branch login), live figures for all Lofty branches with a date filter — Today, Last 7 Days, Last 30 Days or This Month: period sales, bills, VAT 10% and payment split for all branches and each branch apart, today's void bills, cancelled orders and running orders, each branch's Cash In/Cash Out shift state including a shift that was never cashed out (its sale stays visible across midnight), and the recent void bills with the manager's written reason for each. Sale data stays for the full month — the date changing never makes it disappear (owner rule 2026-12-17). The top Total Sale (topCycle) stays until EVERY active branch has done Cash Out covering its sale — some branches Cash Out (e.g. 6 of 12) and the top total does not drop; a branch that Cash Outs stays done and its sale after that Cash Out is next-day sale that does not show in the top until every branch has cashed out; only then the new day starts, the top resets and that held next-day sale shows, while old bills stay in history and reports. The date changing alone never resets the top. Branch count comes from the live branch list, so a newly added branch must also Cash Out and a closed branch does not hold the reset back. Every figure opens its detail in the dashboard — branches, bills, void, running and Cash Out sections read listManagerBills / listManagerCashSummaries.",
+      "Owner/Manager dashboard (separate from branch login), live figures for all Lofty branches with the dashboard period from the small Today pill button — Today, Weekly (last 7 days), Monthly (this calendar month) or Yearly (this calendar year): period sales, bills, VAT 10% and payment split for all branches and each branch apart, today's void bills, cancelled orders and running orders, each branch's Cash In/Cash Out shift state including a shift that was never cashed out (its sale stays visible across midnight), and the recent void bills with the manager's written reason for each. Sale data stays for the full month — the date changing never makes it disappear (owner rule 2026-12-17). The top Total Sale (topCycle) stays until EVERY active branch has done Cash Out covering its sale — some branches Cash Out (e.g. 6 of 12) and the top total does not drop; a branch that Cash Outs stays done and its sale after that Cash Out is next-day sale that does not show in the top until every branch has cashed out; only then the new day starts, the top resets and that held next-day sale shows, while old bills stay in history and reports. The date changing alone never resets the top. Branch count comes from the live branch list, so a newly added branch must also Cash Out and a closed branch does not hold the reset back. Every figure opens its detail in the dashboard — branches, bills, void, running and Cash Out sections read listManagerBills / listManagerCashSummaries. The dashboard home cards read salesSeries (Daily Sales line points for the selected period, paid bills only), orderTypes (Total Revenue donut split by Sit & Eat / Pickup / Car Pickup / Home Delivery plus any other real order type), Total Orders = period paid bills, periodOpenOrders (Running Orders opened in the selected period and still unpaid — the all-time openOrdersCount stays for the Sales Report summary) and topSelling (Top Selling list: item name, quantity sold and amount from the selected period's paid bill lines, most-sold first, top 6) — all zero/empty when nothing is sold, never sample figures, and no Best Employees or customer count anywhere (owner order 2026-12-18).",
     request: z.object({
       token: z.string().trim().min(1).max(200),
-      period: managerPeriodSchema.default("today"),
+      period: dashboardPeriodSchema.default("today"),
     }),
     response: z.object({
       generatedAt: z.string(),
-      period: managerPeriodSchema,
+      period: dashboardPeriodSchema,
       fromDay: z.string(),
       toDay: z.string(),
       periodSalesFils: z.number(),
@@ -7521,6 +9057,45 @@ export const Actions = {
           payment: z.string(),
           count: z.number(),
           totalFils: z.number(),
+        }),
+      ),
+      // Dashboard graph cards (owner order 2026-12-18): Daily
+      // Sales line points for the selected period (Today = 3-hour
+      // buckets, other periods = one point per day) and the
+      // Total Revenue donut split by order type — paid bills
+      // only, all zero when nothing is sold, never sample data.
+      salesSeries: z.array(
+        z.object({
+          label: z.string(),
+          salesFils: z.number(),
+          bills: z.number(),
+        }),
+      ),
+      orderTypes: z.array(
+        z.object({
+          orderType: z.string(),
+          count: z.number(),
+          totalFils: z.number(),
+        }),
+      ),
+      // Dashboard home Running Orders card: open (unpaid) orders
+      // opened inside the selected period, so the card follows
+      // the Today pill like every other dashboard card. The
+      // all-time openOrdersCount above stays unchanged for the
+      // Sales Report summary and the sidebar count.
+      periodOpenOrdersCount: z.number(),
+      periodOpenOrdersTotalFils: z.number(),
+      // Dashboard home Top Selling list (photo's Trending
+      // Dishes place, owner order 2026-12-18): item name,
+      // quantity sold and amount from the selected period's
+      // paid bills only, most-sold first, top 6, no photos.
+      // Empty when nothing is sold — never sample dishes.
+      topSelling: z.array(
+        z.object({
+          name: z.string(),
+          qty: z.number(),
+          salesFils: z.number(),
+          bills: z.number(),
         }),
       ),
       branches: z.array(
@@ -7548,6 +9123,10 @@ export const Actions = {
           // This branch's Cash Out is done for the top Total Sale
           // cycle (false = still waiting for its Cash Out).
           cashOutDone: z.boolean(),
+          // Branch device presence from its heartbeat:
+          // online / offline / logout / unknown (never seen).
+          onlineStatus: z.string(),
+          lastSeenAt: z.string().nullable(),
         }),
       ),
       recentVoidBills: z.array(
@@ -7594,6 +9173,10 @@ export const Actions = {
         (m) => bahrainDayKey(m.createdAt) === todayKey,
       );
       const top = await loadTopSaleCycle(ctx, allBranches, billRows);
+      const presenceRows = await ensureBranchPresence(ctx, allBranches);
+      const presenceByCode = new Map(
+        presenceRows.map((r) => [r.branchCode, r]),
+      );
       const branches = await Promise.all(
         allBranches.map(async (branch) => {
         const mine = todayRows.filter((r) => r.branchCode === branch.code);
@@ -7639,6 +9222,14 @@ export const Actions = {
           lastCashInAt: shift.lastCashInAt,
           lastCashOutAt: shift.lastCashOutAt,
           cashOutDone: top.doneCodes.has(branch.code),
+          onlineStatus: presenceStatus(
+            presenceByCode.get(branch.code),
+            new Date(),
+          ).status,
+          lastSeenAt: (() => {
+            const seen = presenceByCode.get(branch.code)?.lastSeenAt;
+            return seen && seen.getTime() > 0 ? seen.toISOString() : null;
+          })(),
         };
         }),
       );
@@ -7661,6 +9252,153 @@ export const Actions = {
           payMap.set(part.payment, cur);
         }
       }
+      // Daily Sales graph points (owner order 2026-12-18): paid
+      // bills only, Bahrain time. Today shows the day in 3-hour
+      // buckets; Weekly and Monthly show one point per day;
+      // Yearly shows one point per month (Jan to this month).
+      // Empty buckets stay 0, so a zero period is a flat line.
+      const salesSeries: { label: string; salesFils: number; bills: number }[] =
+        [];
+      if (args.period === "today") {
+        const bucketLabels = [
+          "12 AM", "3 AM", "6 AM", "9 AM",
+          "12 PM", "3 PM", "6 PM", "9 PM",
+        ];
+        for (const label of bucketLabels)
+          salesSeries.push({ label, salesFils: 0, bills: 0 });
+        for (const r of paidPeriod) {
+          const hour = new Date(
+            effectiveAt(r).getTime() + BH_OFFSET_MS,
+          ).getUTCHours();
+          const bucket = salesSeries[Math.floor(hour / 3)];
+          if (bucket) {
+            bucket.salesFils += r.totalFils;
+            bucket.bills += 1;
+          }
+        }
+      } else if (args.period === "yearly") {
+        const monthLabels = [
+          "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
+        const lastMonth = Number(toDay.slice(5, 7));
+        for (let m = 1; m <= lastMonth; m++) {
+          salesSeries.push({
+            label: monthLabels[m - 1] ?? "",
+            salesFils: 0,
+            bills: 0,
+          });
+        }
+        for (const r of paidPeriod) {
+          const month = Number(bahrainDayKey(effectiveAt(r)).slice(5, 7));
+          const bucket = salesSeries[month - 1];
+          if (bucket) {
+            bucket.salesFils += r.totalFils;
+            bucket.bills += 1;
+          }
+        }
+      } else {
+        const dayMs = 24 * 60 * 60 * 1000;
+        const startMs = new Date(`${fromDay}T00:00:00Z`).getTime();
+        const endMs = new Date(`${toDay}T00:00:00Z`).getTime();
+        const byDay = new Map<string, { salesFils: number; bills: number }>();
+        for (const r of paidPeriod) {
+          const key = bahrainDayKey(effectiveAt(r));
+          const cur = byDay.get(key) ?? { salesFils: 0, bills: 0 };
+          cur.salesFils += r.totalFils;
+          cur.bills += 1;
+          byDay.set(key, cur);
+        }
+        for (let ms = startMs; ms <= endMs; ms += dayMs) {
+          const key = new Date(ms).toISOString().slice(0, 10);
+          const cur = byDay.get(key) ?? { salesFils: 0, bills: 0 };
+          salesSeries.push({
+            label:
+              args.period === "last7" || args.period === "weekly"
+                ? `${new Date(ms).toLocaleDateString("en-GB", {
+                    weekday: "short",
+                    timeZone: "UTC",
+                  })} ${key.slice(8)}`
+                : key.slice(8),
+            salesFils: cur.salesFils,
+            bills: cur.bills,
+          });
+        }
+      }
+      // Total Revenue donut split by order type: the four
+      // punching order types always show (0 when none sold);
+      // any older/other type on a real bill joins with its own
+      // real count and amount.
+      const orderTypeMap = new Map<
+        string,
+        { count: number; totalFils: number }
+      >();
+      for (const name of [
+        "Sit & Eat",
+        "Pickup",
+        "Car Pickup",
+        "Home Delivery",
+      ]) {
+        orderTypeMap.set(name, { count: 0, totalFils: 0 });
+      }
+      for (const r of paidPeriod) {
+        const name = r.orderType.trim() || "Pickup";
+        const cur = orderTypeMap.get(name) ?? { count: 0, totalFils: 0 };
+        cur.count += 1;
+        cur.totalFils += r.totalFils;
+        orderTypeMap.set(name, cur);
+      }
+      // Dashboard home Running Orders follows the selected
+      // period: still-open orders opened inside the period.
+      const periodOpen = openAll.filter((r) => {
+        const key = bahrainDayKey(r.createdAt);
+        return key >= fromDay && key <= toDay;
+      });
+      // Dashboard home Top Selling: the selected period's paid
+      // bill lines only (void / cancelled / running never
+      // count), most-sold first, top 6 for the photo-like list.
+      const periodLines = paidPeriod.length
+        ? await db
+            .select()
+            .from(schema.billLines)
+            .where(
+              inArray(
+                schema.billLines.billId,
+                paidPeriod.map((r) => r.id),
+              ),
+            )
+        : [];
+      const topMap = new Map<
+        string,
+        { name: string; qty: number; salesFils: number; billIds: Set<number> }
+      >();
+      for (const line of periodLines) {
+        const name = line.name.trim() || "Item";
+        const row = topMap.get(name) ?? {
+          name,
+          qty: 0,
+          salesFils: 0,
+          billIds: new Set<number>(),
+        };
+        row.qty += line.qty;
+        row.salesFils += line.priceFils * line.qty;
+        row.billIds.add(line.billId);
+        topMap.set(name, row);
+      }
+      const topSelling = [...topMap.values()]
+        .map((r) => ({
+          name: r.name,
+          qty: r.qty,
+          salesFils: r.salesFils,
+          bills: r.billIds.size,
+        }))
+        .sort(
+          (a, b) =>
+            b.qty - a.qty ||
+            b.salesFils - a.salesFils ||
+            a.name.localeCompare(b.name),
+        )
+        .slice(0, 6);
       return {
         generatedAt: new Date().toISOString(),
         period: args.period,
@@ -7689,6 +9427,18 @@ export const Actions = {
             count: v.count,
             totalFils: v.totalFils,
           })),
+        salesSeries,
+        orderTypes: [...orderTypeMap.entries()].map(([orderType, v]) => ({
+          orderType,
+          count: v.count,
+          totalFils: v.totalFils,
+        })),
+        periodOpenOrdersCount: periodOpen.length,
+        periodOpenOrdersTotalFils: periodOpen.reduce(
+          (s, r) => s + r.totalFils,
+          0,
+        ),
+        topSelling,
         branches,
         recentVoidBills: billRows
           .filter((r) => r.status === "void")
@@ -7963,6 +9713,162 @@ export const Actions = {
             items: branchItems,
           };
         }),
+      };
+    },
+  }),
+
+  getManagerIngredientUsage: defineAction({
+    description:
+      "Owner/Manager only Ingredient Usage report: how much of each ingredient was actually used, worked out from the recipe snapshot taken when each bill was settled (recipe quantity per item x quantity sold — e.g. Hot V60 with Coffee 20 g sold 20 times = Coffee 400 g). Totals come back in base-unit milli (g x 1000, ml x 1000, pcs x 1000) with a per-item breakdown (menu item, quantity sold, ingredient used) so the manager can verify every total. Today, Last 7 Days, Last 30 Days or This Month (Bahrain time), all branches together or one branch. Paid bills only: running/unpaid orders count only after settling, void and cancelled bills never count, and a paid refund reverses its share of the usage. Later recipe edits never change a settled bill's snapshot. Branch, Accounts and Store Keeper logins cannot open it and never receive recipe or usage data.",
+    request: z.object({
+      ...managerAuth,
+      period: managerPeriodSchema.default("today"),
+      branchCode: z.string().trim().max(20).default(""),
+    }),
+    response: z.object({
+      generatedAt: z.string(),
+      period: managerPeriodSchema,
+      fromDay: z.string(),
+      toDay: z.string(),
+      branchCode: z.string(),
+      branches: z.array(
+        z.object({ code: z.string(), name: z.string() }),
+      ),
+      totalBills: z.number(),
+      ingredients: z.array(
+        z.object({
+          name: z.string(),
+          baseUnit: z.enum(["g", "ml", "pcs"]),
+          totalBaseMilli: z.number(),
+          items: z.array(
+            z.object({
+              itemName: z.string(),
+              qtySold: z.number(),
+              usageBaseMilli: z.number(),
+            }),
+          ),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const { fromDay, toDay } = periodRange(args.period);
+      const branches = await loadBranches(ctx);
+      const branchCode = branches.some((b) => b.code === args.branchCode)
+        ? args.branchCode
+        : "";
+      const paid = (await db.select().from(schema.bills)).filter((r) => {
+        if (r.status !== "paid") return false;
+        if (branchCode && r.branchCode !== branchCode) return false;
+        const key = bahrainDayKey(r.closedAt ?? r.createdAt);
+        return key >= fromDay && key <= toDay;
+      });
+      const billById = new Map(paid.map((r) => [r.id, r]));
+      // A paid refund reverses its share of the bill's usage
+      // (full refund = nothing counts; half refund = half).
+      const paidRefundByBill = new Map<number, number>();
+      if (paid.length > 0) {
+        const refundRows = await db
+          .select()
+          .from(schema.refunds)
+          .where(eq(schema.refunds.status, "paid"));
+        for (const refund of refundRows) {
+          if (!billById.has(refund.billId)) continue;
+          paidRefundByBill.set(
+            refund.billId,
+            (paidRefundByBill.get(refund.billId) ?? 0) + refund.amountFils,
+          );
+        }
+      }
+      const usageRows = paid.length
+        ? await db
+            .select()
+            .from(schema.billIngredientUsage)
+            .where(
+              inArray(
+                schema.billIngredientUsage.billId,
+                paid.map((r) => r.id),
+              ),
+            )
+        : [];
+      type ItemAgg = {
+        itemName: string;
+        qtySold: number;
+        usageBaseMilli: number;
+      };
+      type IngredientAgg = {
+        name: string;
+        baseUnit: "g" | "ml" | "pcs";
+        totalBaseMilli: number;
+        items: Map<string, ItemAgg>;
+      };
+      const byIngredient = new Map<string, IngredientAgg>();
+      const countedBills = new Set<number>();
+      for (const row of usageRows) {
+        const bill = billById.get(row.billId);
+        if (!bill) continue;
+        const refunded = paidRefundByBill.get(row.billId) ?? 0;
+        const factor =
+          bill.totalFils > 0
+            ? Math.max(0, 1 - refunded / bill.totalFils)
+            : refunded > 0
+              ? 0
+              : 1;
+        if (factor <= 0) continue;
+        countedBills.add(row.billId);
+        const key = `${row.ingredientName.trim().toLowerCase()}|${row.baseUnit}`;
+        const ingredient = byIngredient.get(key) ?? {
+          name: row.ingredientName.trim(),
+          baseUnit: row.baseUnit,
+          totalBaseMilli: 0,
+          items: new Map<string, ItemAgg>(),
+        };
+        const used = Math.round(row.usageBaseMilli * factor);
+        ingredient.totalBaseMilli += used;
+        const itemKey = `${row.itemId}|${row.itemName}`;
+        const item = ingredient.items.get(itemKey) ?? {
+          itemName: row.itemName,
+          qtySold: 0,
+          usageBaseMilli: 0,
+        };
+        item.qtySold += row.itemQty * factor;
+        item.usageBaseMilli += used;
+        ingredient.items.set(itemKey, item);
+        byIngredient.set(key, ingredient);
+      }
+      const ingredients = [...byIngredient.values()]
+        .map((ingredient) => ({
+          name: ingredient.name,
+          baseUnit: ingredient.baseUnit,
+          totalBaseMilli: ingredient.totalBaseMilli,
+          items: [...ingredient.items.values()]
+            .map((item) => ({
+              itemName: item.itemName,
+              qtySold: Math.round(item.qtySold * 1000) / 1000,
+              usageBaseMilli: item.usageBaseMilli,
+            }))
+            .sort(
+              (a, b) =>
+                b.usageBaseMilli - a.usageBaseMilli ||
+                a.itemName.localeCompare(b.itemName),
+            ),
+        }))
+        .filter((ingredient) => ingredient.totalBaseMilli > 0)
+        .sort(
+          (a, b) =>
+            a.name.localeCompare(b.name) ||
+            a.baseUnit.localeCompare(b.baseUnit),
+        );
+      return {
+        generatedAt: new Date().toISOString(),
+        period: args.period,
+        fromDay,
+        toDay,
+        branchCode,
+        branches: branches.map((b) => ({ code: b.code, name: b.name })),
+        totalBills: countedBills.size,
+        ingredients,
       };
     },
   }),
@@ -9616,7 +11522,7 @@ export const Actions = {
   // ---- Daily Inventory: paper sheet, branch + Store Keeper + report ----
   getBranchDailyInventory: defineAction({
     description:
-      "Branch Daily Inventory paper form (LOFTY DONUTS CAFE, branch and date filled by themselves, ITEMS NAME | QTY REQUIRED | REMAINING) for today: the branch's Stock items (the 71 paper items in every branch, quantity empty/0 until counted) with Opening (yesterday's closing by itself), Received today, REMAINING (closing) and QTY REQUIRED, Quantities are written as text with the full ABC + number keyboard (e.g. 10 kg, 2 box, 5 litre, 50 pcs) and show exactly as written; Used is Opening + Received - Remaining only when every quantity is a plain number, otherwise a dash. Cash In first and the worker PIN are required; items cannot be added at the branch — the manager adds them in Stock. A submitted sheet comes back locked as Inventory Sent.",
+      "Branch Daily Inventory paper form (LOFTY DONUTS CAFE, branch and date filled by themselves, ITEMS NAME | QTY REQUIRED | REMAINING) for today: the branch's Stock items (the 71 paper items in every branch, quantity empty/0 until counted) with Opening (yesterday's closing by itself), Received today, REMAINING (closing) and QTY REQUIRED, Quantities are written as text with the full ABC + number keyboard (e.g. 10 kg, 2 box, 5 litre, 50 pcs) and show exactly as written; Used is Opening + Received - Remaining only when every quantity is a plain number, otherwise a dash. Cash In first and the worker PIN are required; items cannot be added at the branch — the manager adds them in Stock. A submitted sheet comes back as Inventory Sent with an Edit option for this branch.",
     request: z.object({
       ...branchAuth,
       pin: z.string().trim().max(12).default(""),
@@ -9640,11 +11546,15 @@ export const Actions = {
 
   saveBranchDailyInventory: defineAction({
     description:
-      "Branch Daily Inventory paper form save: Save Draft keeps Received / REMAINING / QTY REQUIRED counting safe during the day; Send Inventory (submit) locks today's sheet, sets every Stock quantity to the REMAINING count's leading number, and the form reaches the Store Keeper and Owner/Manager dashboards with branch and date, print/download in paper shape. After sending, the branch sees Inventory Sent and cannot edit again that day until the manager or Store Keeper reopens it. Cash In and the worker PIN are required server-side.",
+      "Branch Daily Inventory paper form save: Save Draft keeps Received / REMAINING / QTY REQUIRED counting safe during the day; Send Inventory (submit) locks today's sheet, sets every Stock quantity to the REMAINING count's leading number, and the form reaches the Store Keeper and Owner/Manager dashboards with branch and date, print/download in paper shape. After sending, the branch sees Inventory Sent with an Edit option: edit:true saves the same submitted form with changed quantities (same sheet, never a duplicate) and the Store Keeper and Owner/Manager bell gets one Daily Inventory edited notification per real change — a no-change save sends no notification. Cash In and the worker PIN are required server-side; a branch can only edit its own form.",
     request: z.object({
       ...branchAuth,
       pin: z.string().trim().max(12).default(""),
       mode: z.enum(["draft", "submit"]),
+      // Edit of the already-sent form (owner order 2026-12-18):
+      // same sheet updated, Store Keeper + Owner/Manager get
+      // the edit notification. Only this branch, own form.
+      edit: z.boolean().default(false),
       clientCreatedAt: clientCreatedAtField,
       lines: z.array(inventoryLineInputSchema).max(500),
     }),
@@ -9667,108 +11577,7 @@ export const Actions = {
           "branch",
           false,
           Boolean(args.clientCreatedAt),
-        ),
-      };
-    },
-  }),
-
-  sendBranchAdditionalOrder: defineAction({
-    description:
-      "Branch Additional Order: written in the always-open Additional Order box inside the Send Inventory paper form itself, below the item rows — there is no separate Additional Order option on the branch side. After the day's Daily Inventory is sent (or any time after Cash In), the worker can write ANY item (owner rule 2026-12-16: tape, stapler, anything — in the inventory catalog or not) and it is sent exactly as written; catalog matches are only a suggestion, never a condition, and there is no name-match error. Quantity is written as text with its unit (e.g. Nutella, 2 box) and may be part of the written item itself (e.g. 'tape 1 stapler 1'). As many times a day as needed. Each Additional Order reaches the Store Keeper (inside his Received Inventory option — no separate Additional Orders tile) and Owner/Manager, with branch name, date and time filled by themselves. Cash In and the worker PIN are required server-side.",
-    request: z.object({
-      ...branchAuth,
-      pin: z.string().trim().max(12).default(""),
-      items: z
-        .array(
-          z.object({
-            // Catalog/stock item id when the worker picked a
-            // suggestion; 0 for an item written freely, exactly
-            // as written (itemName carries it).
-            stockItemId: z.number().int().min(0).default(0),
-            itemName: z.string().trim().max(120).default(""),
-            // Quantity exactly as written with the full ABC +
-            // number keyboard, e.g. "2 box", "10 kg". May be
-            // empty when the quantity is written in the item
-            // name itself (e.g. "tape 1 stapler 1").
-            requiredText: quantityTextSchema.default(""),
-          }),
-        )
-        .min(1)
-        .max(200),
-      clientCreatedAt: clientCreatedAtField,
-    }),
-    response: z.object({ sheet: inventorySheetSchema }),
-    async handler(ctx, args) {
-      const branch = await requireBranch(ctx, args.branchCode, args.token);
-      await requireCashInForEntry(ctx, branch, args.clientCreatedAt);
-      if (!(await checkWorkerPin(ctx, branch, args.pin))) {
-        throw new Error("Worker PIN is wrong. Additional Order was not sent.");
-      }
-      await ensureInventoryCatalog(ctx);
-      const stock = await branchStockItems(ctx, branch.code);
-      const byId = new Map(stock.map((i) => [i.id, i]));
-      const items: AdditionalOrder["items"] = [];
-      for (const input of args.items) {
-        const item =
-          input.stockItemId > 0 ? byId.get(input.stockItemId) : undefined;
-        if (item) {
-          // Catalog suggestion picked: keep the catalog name/unit.
-          // A written zero quantity is still refused; no quantity
-          // at all is allowed (it may be in the written name).
-          if (
-            input.requiredText.trim() &&
-            !isRequiredQuantity(input.requiredText)
-          ) {
-            throw new Error(
-              `Write QTY REQUIRED more than 0 for ${item.name}, e.g. 2 box or 10 kg.`,
-            );
-          }
-          items.push({
-            stockItemId: item.id,
-            itemName: item.name,
-            unit: item.unit,
-            requiredMilli: leadingQuantityMilli(input.requiredText) ?? 0,
-            requiredText: input.requiredText.trim(),
-          });
-          continue;
-        }
-        // Free-written item (owner rule 2026-12-16): ANY item can
-        // be written — tape, stapler, anything, catalog or not —
-        // and it goes to the Store Keeper / Manager exactly as
-        // written. Never blocked for not matching the catalog.
-        const writtenName = input.itemName.trim();
-        if (!writtenName) {
-          throw new Error(
-            "Write any item name first — e.g. Nutella, tape, stapler — then send the Additional Order.",
-          );
-        }
-        items.push({
-          stockItemId: 0,
-          itemName: writtenName,
-          unit: "pcs",
-          requiredMilli: leadingQuantityMilli(input.requiredText) ?? 0,
-          requiredText: input.requiredText.trim(),
-        });
-      }
-      if (items.length === 0) {
-        throw new Error(
-          "Write any item name first — e.g. Nutella, tape, stapler — then send the Additional Order.",
-        );
-      }
-      const db = ctx.db<typeof schema>();
-      const orderedAt = clientDate(args.clientCreatedAt);
-      await db.insert(schema.additionalOrders).values({
-        branchCode: branch.code,
-        orderDate: bahrainDayKey(orderedAt),
-        items: JSON.stringify(items),
-        createdAt: orderedAt,
-      });
-      ctx.invalidateQueries();
-      return {
-        sheet: await buildInventorySheet(
-          ctx,
-          branch,
-          bahrainDayKey(new Date()),
+          args.edit,
         ),
       };
     },
@@ -9776,7 +11585,7 @@ export const Actions = {
 
   confirmBranchReceivedInventory: defineAction({
     description:
-      "Branch Received Inventory (the second Daily Inventory option, separate from Send Inventory): the worker confirms stock that actually arrived from the store — item by item, received quantity written as text with the full ABC + number keyboard (e.g. 10 kg, 2 box, 5 litre). Items the branch asked for in QTY REQUIRED or an Additional Order are shown first in the branch list to tick or write the received quantity. Confirming adds the quantity to this branch's Stock, joins today's sheet Received (a sent/locked sheet stays as sent; the arrival still saves and Stock updates), and the confirm reaches the Store Keeper and Owner/Manager as its own Received Inventory form with branch, date and time, print/download. Cash In and the worker PIN are required server-side.",
+      "Branch Received Inventory (the second Daily Inventory option, separate from Send Inventory): the worker confirms stock that actually arrived from the store — item by item, received quantity written as text with the full ABC + number keyboard (e.g. 10 kg, 2 box, 5 litre). Items the branch asked for in QTY REQUIRED are shown first in the branch list to tick or write the received quantity. Confirming adds the quantity to this branch's Stock, joins today's sheet Received (a sent/locked sheet stays as sent; the arrival still saves and Stock updates), and the confirm reaches the Store Keeper and Owner/Manager as its own Received Inventory form with branch, date and time, print/download. Cash In and the worker PIN are required server-side.",
     request: z.object({
       ...branchAuth,
       pin: z.string().trim().max(12).default(""),
@@ -10016,7 +11825,7 @@ export const Actions = {
 
   getDailyInventoryReport: defineAction({
     description:
-      "Inventory Required forms for Owner/Manager OPERATIONS and Received Inventory forms for Owner/Manager and Accounts (view only; Accounts has no Inventory Required option — owner rule 2026-12-16, that option is branch-only, Owner/Manager report aside): for the chosen date, every branch's full paper sheet exactly as sent (print/download), its Additional Orders, and its Received Inventory confirms with branch, date and time (print/download) — the same forms the Store Keeper sees. Sheet detail: every branch's paper sheet — item, Opening, Received, REMAINING, QTY REQUIRED, Used (most-used items first) — with a clear NOT SUBMITTED badge on branches that have not sent that day's inventory. Accounts can only view/print; editing and reopening stay manager (reopen also Store Keeper) server-side.",
+      "Inventory Required forms for Owner/Manager OPERATIONS and Received Inventory forms for Owner/Manager and Accounts (view only; Accounts has no Inventory Required option — owner rule 2026-12-16, that option is branch-only, Owner/Manager report aside): for the chosen date, every branch's full paper sheet exactly as sent (print/download), its Received Inventory confirms with branch, date and time (print/download) — the same forms the Store Keeper sees. Sheet detail: every branch's paper sheet — item, Opening, Received, REMAINING, QTY REQUIRED, Used (most-used items first) — with a clear NOT SUBMITTED badge on branches that have not sent that day's inventory. Accounts can only view/print; editing and reopening stay manager (reopen also Store Keeper) server-side.",
     request: z.object({
       ...managerAuth,
       date: dayKeySchema,
@@ -10064,7 +11873,7 @@ export const Actions = {
 
   getStoreInventoryForms: defineAction({
     description:
-      "Store Keeper Received Inventory and Daily Inventory forms (no Inventory Required option for Store Keeper — owner rule 2026-12-16, that option is branch-only; branch forms show in Daily Inventory; owner rule 2026-12-17: Additional Orders have NO separate Store Keeper option — they show inside the Received Inventory option, with today's count on the Received Inventory button and a 15-second refresh): for the chosen date, every branch's full paper form exactly as the branch sent it (LOFTY DONUTS CAFE, branch, date, ITEMS NAME | QTY REQUIRED | REMAINING, print/download), its Additional Orders, its Received Inventory confirms (what that branch received, date and time, print/download) and its still-unconfirmed Send Inventory sends — the same forms the Owner/Manager sees. Store Keeper only; the manager uses the Daily Inventory report.",
+      "Store Keeper Received Inventory and Daily Inventory forms (no Inventory Required option for Store Keeper — owner rule 2026-12-16, that option is branch-only; branch forms show in Daily Inventory, with today's submitted-form count on the Received Inventory button and a 15-second refresh): for the chosen date, every branch's full paper form exactly as the branch sent it (LOFTY DONUTS CAFE, branch, date, ITEMS NAME | QTY REQUIRED | REMAINING, print/download), its Received Inventory confirms (what that branch received, date and time, print/download) and its still-unconfirmed Send Inventory sends — the same forms the Owner/Manager sees. Store Keeper only; the manager uses the Daily Inventory report.",
     request: z.object({
       ...managerAuth,
       date: dayKeySchema,
@@ -10658,6 +12467,8 @@ export const Actions = {
           status: "draft",
           submittedBy: "",
           submittedAt: null,
+          editedAt: null,
+          editCount: 0,
           updatedAt: new Date(),
         })
         .where(eq(schema.dailyInventorySheets.id, sheet.id));
@@ -10901,6 +12712,13 @@ export const Actions = {
             args.status === "paid" ? bahrainDayKey(new Date()) : "",
         })
         .returning({ id: schema.refunds.id });
+      await logSecurityEvent(ctx, {
+        kind: "refund_added",
+        role: "manager",
+        branchCode: bill.branchCode,
+        title: "Refund added",
+        detail: `Bill ${bill.billNo} · BD ${(args.amountFils / 1000).toFixed(3)} · Status: ${args.status} · Reason: ${args.reason.trim()}`,
+      });
       ctx.invalidateQueries();
       return { ok: true, id: inserted[0]?.id ?? 0 };
     },
@@ -11008,6 +12826,15 @@ export const Actions = {
           updatedAt: new Date(),
         })
         .where(eq(schema.refunds.id, args.id));
+      await logSecurityEvent(ctx, {
+        kind: "refund_status",
+        role: (await isManagerToken(ctx, args.token))
+          ? "manager"
+          : "accounts",
+        branchCode: row.branchCode,
+        title: "Refund status changed",
+        detail: `Bill ${row.billNo} · BD ${(row.amountFils / 1000).toFixed(3)} · ${row.status} → ${args.status}`,
+      });
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -11178,7 +13005,7 @@ export const Actions = {
         .enum(["all", "paid", "void", "open", "cancelled"])
         .default("all"),
       scope: z
-        .enum(["today", "last7", "last30", "month", "all"])
+        .enum(["today", "last7", "last30", "month", "yearly", "all"])
         .default("last30"),
       search: z.string().trim().max(60).default(""),
       limit: z.number().int().positive().max(300).default(150),
@@ -11237,26 +13064,37 @@ export const Actions = {
 
   listManagerCashSummaries: defineAction({
     description:
-      "Owner/Manager and Accounts dashboard Cash Out bills: recent saved Cash Out summary bills across all branches (or one branch), each exactly as it came out with counted / expected / short-over difference, so the manager or Accounts can open, print and download any Cash Out bill. A short/over Cash Out bill itself carries the SHORT by BD X.XXX / OVER by BD X.XXX line and the branch worker's written Reason / Incident Report (managerReason) under it, so the manager's open, print and download show both, same as the branch receipt. An exact Cash Out bill carries neither.",
+      "Owner/Manager and Accounts dashboard Cash Out Bills: saved Cash Out summary bills across all branches (or one branch), optionally only one period (Today / Last 7 Days / Last 30 Days / This Month, Bahrain days; default all recent), each exactly as it came out with counted / expected / short-over difference, so the manager or Accounts can open, print and download any Cash Out bill. Read only — Accounts cannot perform Cash Out or approve a short/over Cash Out. A short/over Cash Out bill itself carries the SHORT by BD X.XXX / OVER by BD X.XXX line and the branch worker's written Reason / Incident Report (managerReason) under it, so the manager's open, print and download show both, same as the branch receipt. An exact Cash Out bill carries neither.",
     request: z.object({
       token: z.string().trim().min(1).max(200),
       // "" = all branches.
       branchCode: z.string().trim().max(10).default(""),
-      limit: z.number().int().positive().max(100).default(50),
+      // "all" keeps the old recent-bills behaviour (Manager);
+      // Accounts Cash Out Bills passes a real period filter.
+      period: z
+        .enum(["today", "last7", "last30", "month", "all"])
+        .default("all"),
+      limit: z.number().int().positive().max(500).default(50),
     }),
     response: z.object({ summaries: z.array(managerCashSummarySchema) }),
     async handler(ctx, args) {
       await requireFinance(ctx, args.token);
       const db = ctx.db<typeof schema>();
+      const range =
+        args.period === "all" ? null : periodRange(args.period);
       const rows = await db
         .select()
         .from(schema.cashSummaries)
         .orderBy(desc(schema.cashSummaries.id))
-        .limit(200);
+        .limit(range ? 2000 : 200);
       const summaries: z.infer<typeof managerCashSummarySchema>[] = [];
       for (const row of rows) {
         if (args.branchCode && row.branchCode !== args.branchCode)
           continue;
+        if (range) {
+          const key = bahrainDayKey(row.createdAt);
+          if (key < range.fromDay || key > range.toDay) continue;
+        }
         try {
           const parsed = cashSummarySchema.safeParse(
             JSON.parse(row.snapshot) as unknown,
@@ -11265,6 +13103,7 @@ export const Actions = {
             summaries.push({
               ...withDemoSummaryPhone(parsed.data),
               managerReason: row.managerReason,
+              reasonOption: row.reasonOption || parsed.data.reasonOption,
             });
         } catch {
           /* a snapshot that no longer parses is skipped, never guessed */
@@ -11272,6 +13111,201 @@ export const Actions = {
         if (summaries.length >= args.limit) break;
       }
       return { summaries };
+    },
+  }),
+
+  getManagerCashInDetails: defineAction({
+    description:
+      "Owner/Manager and Accounts Cash In Details: daily Cash In per branch from the real saved Cash In records — every branch every day (BD 0.000 when a branch had no Cash In that day), the day total, and each branch's Cash In entries with time, amount, worker name when saved and the denomination count when saved. Period Today / Last 7 Days / Last 30 Days / This Month (Bahrain days), each day separate. Read only for Accounts — branch and Store Keeper logins cannot read it, Accounts cannot perform Cash In, and the branch blind-count rule is unchanged.",
+    request: z.object({
+      token: z.string().trim().min(1).max(200),
+      period: managerPeriodSchema.default("today"),
+    }),
+    response: z.object({
+      period: managerPeriodSchema,
+      fromDay: z.string(),
+      toDay: z.string(),
+      totalFils: z.number(),
+      days: z.array(
+        z.object({
+          date: z.string(),
+          totalFils: z.number(),
+          branches: z.array(
+            z.object({
+              code: z.string(),
+              name: z.string(),
+              totalFils: z.number(),
+              entries: z.array(
+                z.object({
+                  id: z.number(),
+                  createdAt: z.string(),
+                  amountFils: z.number(),
+                  workerName: z.string(),
+                  denominations: z.array(denominationSchema),
+                }),
+              ),
+            }),
+          ),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      await requireFinance(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const { fromDay, toDay } = periodRange(args.period);
+      const branches = await loadBranches(ctx);
+      const rows = await db
+        .select()
+        .from(schema.cashMovements)
+        .where(eq(schema.cashMovements.kind, "in"))
+        .orderBy(desc(schema.cashMovements.id));
+      // Bahrain day keys fromDay..toDay, newest first.
+      const dayKeys: string[] = [];
+      {
+        const [y = 1970, m = 1, d = 1] = toDay.split("-").map(Number);
+        const cursor = new Date(Date.UTC(y, m - 1, d));
+        for (let i = 0; i < 62; i++) {
+          const key = cursor.toISOString().slice(0, 10);
+          if (key < fromDay) break;
+          dayKeys.push(key);
+          cursor.setUTCDate(cursor.getUTCDate() - 1);
+        }
+      }
+      const workerOf = (reason: string): string => {
+        const match = reason.match(/^Cash In\s*—\s*([^·]+)/);
+        return match?.[1]?.trim() ?? "";
+      };
+      const denomsOf = (raw: string): Denomination[] => {
+        try {
+          const parsed = z
+            .array(denominationSchema)
+            .safeParse(JSON.parse(raw || "[]") as unknown);
+          return parsed.success ? parsed.data : [];
+        } catch {
+          return [];
+        }
+      };
+      let totalFils = 0;
+      const days = dayKeys.map((date) => {
+        const dayRows = rows.filter(
+          (r) => bahrainDayKey(r.createdAt) === date,
+        );
+        const branchRows = branches.map((branch) => {
+          const entries = dayRows
+            .filter((r) => r.branchCode === branch.code)
+            .map((r) => ({
+              id: r.id,
+              createdAt: r.createdAt.toISOString(),
+              amountFils: r.amountFils,
+              workerName: workerOf(r.reason),
+              denominations: denomsOf(r.denominations),
+            }))
+            .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+          return {
+            code: branch.code,
+            name: branch.name,
+            totalFils: entries.reduce((s, e) => s + e.amountFils, 0),
+            entries,
+          };
+        });
+        const dayTotal = branchRows.reduce((s, b) => s + b.totalFils, 0);
+        totalFils += dayTotal;
+        return { date, totalFils: dayTotal, branches: branchRows };
+      });
+      return { period: args.period, fromDay, toDay, totalFils, days };
+    },
+  }),
+
+  getManagerCashReceived: defineAction({
+    description:
+      "Owner/Manager and Accounts Cash Received: daily cash received per branch from the real saved paid bills — the cash part only (a split Cash + Card bill counts its cash part here), every branch every day (BD 0.000 when a branch received no cash that day), the day total, the all-branches total, and each branch's cash bills with bill number, time and cash amount. Period Today / Last 7 Days / Last 30 Days / This Month (Bahrain days), each day separate. Read only for Accounts — the branch Cash Received tile was removed (owner order 2026-12-18) and branch and Store Keeper logins cannot read this; no record is deleted.",
+    request: z.object({
+      token: z.string().trim().min(1).max(200),
+      period: managerPeriodSchema.default("today"),
+    }),
+    response: z.object({
+      period: managerPeriodSchema,
+      fromDay: z.string(),
+      toDay: z.string(),
+      totalFils: z.number(),
+      days: z.array(
+        z.object({
+          date: z.string(),
+          totalFils: z.number(),
+          branches: z.array(
+            z.object({
+              code: z.string(),
+              name: z.string(),
+              totalFils: z.number(),
+              entries: z.array(
+                z.object({
+                  id: z.number(),
+                  billNo: z.number(),
+                  createdAt: z.string(),
+                  amountFils: z.number(),
+                }),
+              ),
+            }),
+          ),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      await requireFinance(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const { fromDay, toDay } = periodRange(args.period);
+      const branches = await loadBranches(ctx);
+      const rows = await db.select().from(schema.bills);
+      // Only paid bills are cash received; a bill belongs to the
+      // day it was settled (same day rule as Payments). Void,
+      // cancelled and running orders never count.
+      const cashBills = rows
+        .filter((r) => r.status === "paid")
+        .map((r) => {
+          const at = r.closedAt ?? r.createdAt;
+          const cashFils = billSplits(r)
+            .filter((part) => part.payment === "Cash")
+            .reduce((sum, part) => sum + part.amountFils, 0);
+          return { row: r, at, day: bahrainDayKey(at), cashFils };
+        })
+        .filter((x) => x.cashFils > 0 && x.day >= fromDay && x.day <= toDay);
+      // Bahrain day keys fromDay..toDay, newest first.
+      const dayKeys: string[] = [];
+      {
+        const [y = 1970, m = 1, d = 1] = toDay.split("-").map(Number);
+        const cursor = new Date(Date.UTC(y, m - 1, d));
+        for (let i = 0; i < 62; i++) {
+          const key = cursor.toISOString().slice(0, 10);
+          if (key < fromDay) break;
+          dayKeys.push(key);
+          cursor.setUTCDate(cursor.getUTCDate() - 1);
+        }
+      }
+      let totalFils = 0;
+      const days = dayKeys.map((date) => {
+        const dayBills = cashBills.filter((x) => x.day === date);
+        const branchRows = branches.map((branch) => {
+          const entries = dayBills
+            .filter((x) => x.row.branchCode === branch.code)
+            .map((x) => ({
+              id: x.row.id,
+              billNo: x.row.billNo,
+              createdAt: x.at.toISOString(),
+              amountFils: x.cashFils,
+            }))
+            .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+          return {
+            code: branch.code,
+            name: branch.name,
+            totalFils: entries.reduce((s, e) => s + e.amountFils, 0),
+            entries,
+          };
+        });
+        const dayTotal = branchRows.reduce((s, b) => s + b.totalFils, 0);
+        totalFils += dayTotal;
+        return { date, totalFils: dayTotal, branches: branchRows };
+      });
+      return { period: args.period, fromDay, toDay, totalFils, days };
     },
   }),
 
@@ -11366,14 +13400,13 @@ export const Actions = {
       const branch = await findBranch(ctx, args.branchCode);
       const identity = validateLoginIdentity(args.email, args.phone);
       const stored = await storedPasswordHash(ctx, branch);
-      if (!stored && args.newPassword.length < 4) {
+      if (!stored && !args.newPassword) {
         throw new Error(
-          "Set a new branch password (at least 4 characters) with the Gmail / phone number. The demo login then stops.",
+          "Set a new branch password with the Gmail / phone number. The demo login then stops.",
         );
       }
-      if (args.newPassword && args.newPassword.length < 4) {
-        throw new Error("New branch password must be at least 4 characters.");
-      }
+      if (args.newPassword)
+        requireStrongPassword(args.newPassword, "branch password");
       await saveSetting(ctx, `branchEmail:${branch.code}`, identity.email);
       await saveSetting(ctx, `branchPhone:${branch.code}`, identity.phone);
       if (args.newPassword) {
@@ -11381,7 +13414,20 @@ export const Actions = {
           `lofty-pos:${branch.code}:${args.newPassword}`,
         );
         await saveSetting(ctx, `branchPw:${branch.code}`, value);
+        await revokeSessions(ctx, {
+          role: "branch",
+          branchCode: branch.code,
+        });
       }
+      await logSecurityEvent(ctx, {
+        kind: "password_changed",
+        role: "manager",
+        branchCode: branch.code,
+        title: `Lofty ${branch.name} Branch login changed`,
+        detail: args.newPassword
+          ? "New branch password set by Owner / Manager."
+          : "Branch Gmail / phone changed by Owner / Manager.",
+      });
       ctx.invalidateQueries();
       return { ok: true, branchName: branch.name };
     },
@@ -11400,7 +13446,7 @@ export const Actions = {
       newPin: z
         .string()
         .trim()
-        .regex(/^[0-9]{3,8}$/, "New PIN must be 3 to 8 digits"),
+        .regex(/^[0-9]{4,8}$/, "New PIN must be 4 to 8 digits"),
     }),
     response: z.object({ ok: z.boolean(), branchCount: z.number() }),
     async handler(ctx, args) {
@@ -11410,6 +13456,7 @@ export const Actions = {
           "Current manager password is wrong. Worker PIN was not changed.",
         );
       }
+      requireStrongPin(args.newPin);
       const targets =
         args.branchCode === "ALL"
           ? await loadBranches(ctx)
@@ -11425,6 +13472,16 @@ export const Actions = {
             set: { value },
           });
       }
+      await logSecurityEvent(ctx, {
+        kind: "pin_changed",
+        role: "manager",
+        branchCode: args.branchCode === "ALL" ? "" : args.branchCode,
+        title:
+          args.branchCode === "ALL"
+            ? "Worker PIN changed for all branches"
+            : `Worker PIN changed — Lofty ${targets[0]?.name ?? args.branchCode} Branch`,
+        detail: "Set by Owner / Manager.",
+      });
       ctx.invalidateQueries();
       return { ok: true, branchCount: targets.length };
     },
@@ -11650,14 +13707,13 @@ export const Actions = {
       }
       const identity = validateLoginIdentity(args.email, args.phone);
       const stored = await storedManagerPasswordHash(ctx);
-      if (!stored && args.newPassword.length < 4) {
+      if (!stored && !args.newPassword) {
         throw new Error(
-          "Set a new manager password (at least 4 characters) with the Gmail / phone number. The demo login then stops.",
+          "Set a new manager password with the Gmail / phone number. The demo login then stops.",
         );
       }
-      if (args.newPassword && args.newPassword.length < 4) {
-        throw new Error("New manager password must be at least 4 characters.");
-      }
+      if (args.newPassword)
+        requireStrongPassword(args.newPassword, "manager password");
       await saveSetting(ctx, "managerEmail", identity.email);
       await saveSetting(ctx, "managerPhone", identity.phone);
       if (args.newPassword) {
@@ -11666,8 +13722,22 @@ export const Actions = {
         );
         await saveSetting(ctx, "managerPassword", value);
       }
+      await logSecurityEvent(ctx, {
+        kind: "password_changed",
+        role: "manager",
+        title: "Manager login changed",
+        detail: args.newPassword
+          ? "New manager password set. Other devices were logged out."
+          : "Manager Gmail / phone changed.",
+      });
       ctx.invalidateQueries();
-      return { token: await managerSessionToken(ctx) };
+      if (!args.newPassword) return { token: args.token };
+      // Password changed: every other manager session ends,
+      // this device gets a fresh session.
+      const device =
+        (await findAuthSession(ctx, args.token))?.device ?? "";
+      await revokeSessions(ctx, { role: "manager" });
+      return { token: await createAuthSession(ctx, "manager", "", device) };
     },
   }),
 
@@ -11682,7 +13752,7 @@ export const Actions = {
         .max(60),
       newPassword: z
         .string()
-        .min(4, "New manager password must be at least 4 characters")
+        .min(1, "Enter the new manager password")
         .max(60),
     }),
     response: z.object({ token: z.string() }),
@@ -11693,6 +13763,7 @@ export const Actions = {
           "Current manager password is wrong. Manager password was not changed.",
         );
       }
+      requireStrongPassword(args.newPassword, "manager password");
       const db = ctx.db<typeof schema>();
       const value = await sha256(
         `lofty-pos:manager-password:${args.newPassword}`,
@@ -11704,8 +13775,17 @@ export const Actions = {
           target: schema.settings.key,
           set: { value },
         });
+      await logSecurityEvent(ctx, {
+        kind: "password_changed",
+        role: "manager",
+        title: "Manager password changed",
+        detail: "Other devices were logged out.",
+      });
+      const device =
+        (await findAuthSession(ctx, args.token))?.device ?? "";
+      await revokeSessions(ctx, { role: "manager" });
       ctx.invalidateQueries();
-      return { token: await managerSessionToken(ctx) };
+      return { token: await createAuthSession(ctx, "manager", "", device) };
     },
   }),
 
@@ -11718,11 +13798,11 @@ export const Actions = {
   // hide an item from punching, or delete it, all from here.
   getManagerMenu: defineAction({
     description:
-      "Owner/Manager section Menu: every menu category and item (name, price, category, shown or hidden on punching) for all branches together, so the manager can add a newly launched item with its name and price, edit prices, hide or delete items from the Manager section.",
+      "Owner/Manager section Menu: every menu category and item (name, price, category, shown or hidden on punching, the old free-text ingredients if any, and the structured recipe rows — ingredient, quantity per one item and unit, e.g. Coffee 20 g — empty until the manager saves a recipe) for all branches together, so the manager can add a newly launched item, edit prices and recipes, hide or delete items from the Manager section. Ingredients and recipes are management only: branch, Accounts and Store Keeper logins never receive them.",
     request: z.object({ token: z.string().trim().min(1).max(200) }),
     response: z.object({
       categories: z.array(categorySchema),
-      items: z.array(itemSchema),
+      items: z.array(managerItemSchema),
     }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
@@ -11739,6 +13819,24 @@ export const Actions = {
           asc(schema.items.sort),
           asc(schema.items.id),
         );
+      const recipeRows = await db
+        .select()
+        .from(schema.itemIngredients)
+        .orderBy(
+          asc(schema.itemIngredients.itemId),
+          asc(schema.itemIngredients.sort),
+          asc(schema.itemIngredients.id),
+        );
+      const recipeByItem = new Map<number, z.infer<typeof recipeRowSchema>[]>();
+      for (const row of recipeRows) {
+        const list = recipeByItem.get(row.itemId) ?? [];
+        list.push({
+          name: row.name,
+          quantityMilli: row.quantityMilli,
+          unit: row.unit,
+        });
+        recipeByItem.set(row.itemId, list);
+      }
       return {
         categories: cats.map((c) => ({ id: c.id, name: c.name })),
         items: items.map((i) => ({
@@ -11747,6 +13845,8 @@ export const Actions = {
           name: i.name,
           priceFils: i.priceFils,
           active: i.active === 1,
+          ingredients: i.ingredients,
+          recipe: recipeByItem.get(i.id) ?? [],
         })),
       };
     },
@@ -11754,7 +13854,7 @@ export const Actions = {
 
   saveManagerItem: defineAction({
     description:
-      "Owner/Manager section Menu: adds a newly launched item (name and price in fils) or edits an existing item's name, price, category and shown/hidden state; it applies to every branch's punching screen at once. A new category name can be given with the item and is created (or reused if it already exists). The same item name twice in one category is refused — edit the existing item instead.",
+      "Owner/Manager section Menu: adds a newly launched item (name and price in fils) or edits an existing item's name, price, category, shown/hidden state and structured recipe (ingredient rows with quantity per one item and unit g/kg/ml/litre/pcs, e.g. Coffee 20 g — management only, never sent to a branch or printed on a bill; saving recipe rows replaces the old recipe and clears the old free-text ingredients, an empty recipe list clears the recipe, and leaving recipe out keeps it unchanged for Hide/Show). The recipe drives the Ingredient Usage report: every settled bill snapshots recipe x quantity sold. It applies to every branch's punching screen at once. A new category name can be given with the item and is created (or reused if it already exists). The same item name twice in one category is refused — edit the existing item instead.",
     request: z.object({
       token: z.string().trim().min(1).max(200),
       id: z.number().int().positive().nullable(),
@@ -11763,6 +13863,24 @@ export const Actions = {
       name: z.string().trim().min(1, "Item name is empty").max(80),
       priceFils: z.number().int().min(0).max(1000000),
       active: z.boolean(),
+      // Default keeps an offline-queued save from an older app
+      // version syncing instead of failing; the current Menu
+      // form always sends the field, empty included.
+      ingredients: z.string().trim().max(1000).default(""),
+      // Structured recipe rows. Left out (older queued save,
+      // Hide/Show) = recipe unchanged; given (even empty) =
+      // replace the whole recipe. Quantity is per one item,
+      // x 1000 (20 g = 20000, 0.5 kg = 500).
+      recipe: z
+        .array(
+          z.object({
+            name: z.string().trim().min(1).max(60),
+            quantityMilli: z.number().int().min(1).max(100000000),
+            unit: recipeUnitSchema,
+          }),
+        )
+        .max(30)
+        .optional(),
     }),
     response: z.object({ id: z.number(), categoryId: z.number().nullable() }),
     async handler(ctx, args) {
@@ -11798,26 +13916,64 @@ export const Actions = {
           `"${duplicate.name}" is already in the menu in this category. Edit that item instead of adding it again.`,
         );
       }
+      const recipe = args.recipe;
       const values = {
         categoryId,
         name: args.name,
         priceFils: args.priceFils,
         active: args.active ? 1 : 0,
+        // Saving structured rows retires the old free-text
+        // ingredients for this item; with no rows given the
+        // old text is kept exactly as sent.
+        ingredients:
+          recipe && recipe.length > 0 ? "" : args.ingredients,
       };
+      let itemId = args.id ?? 0;
       if (args.id) {
         await db
           .update(schema.items)
           .set(values)
           .where(eq(schema.items.id, args.id));
-        ctx.invalidateQueries();
-        return { id: args.id, categoryId };
+      } else {
+        const [row] = await db
+          .insert(schema.items)
+          .values({ ...values, sort: 999 })
+          .returning();
+        itemId = row?.id ?? 0;
       }
-      const [row] = await db
-        .insert(schema.items)
-        .values({ ...values, sort: 999 })
-        .returning();
+      if (recipe && itemId > 0) {
+        await db
+          .delete(schema.itemIngredients)
+          .where(eq(schema.itemIngredients.itemId, itemId));
+        if (recipe.length > 0) {
+          await db.insert(schema.itemIngredients).values(
+            recipe.map((row, index) => ({
+              itemId,
+              name: row.name,
+              quantityMilli: row.quantityMilli,
+              unit: row.unit,
+              sort: index,
+            })),
+          );
+        }
+      }
+      const oldItem = args.id
+        ? allItems.find((i) => i.id === args.id)
+        : undefined;
+      await logSecurityEvent(ctx, {
+        kind: "menu_item_saved",
+        role: "manager",
+        title: oldItem
+          ? `Menu item changed — ${args.name}`
+          : `Menu item added — ${args.name}`,
+        detail: oldItem
+          ? oldItem.priceFils !== args.priceFils
+            ? `Price BD ${(oldItem.priceFils / 1000).toFixed(3)} → BD ${(args.priceFils / 1000).toFixed(3)}`
+            : `Price BD ${(args.priceFils / 1000).toFixed(3)} · ${args.active ? "Shown" : "Hidden"} on punching`
+          : `Price BD ${(args.priceFils / 1000).toFixed(3)}`,
+      });
       ctx.invalidateQueries();
-      return { id: row?.id ?? 0, categoryId };
+      return { id: itemId, categoryId };
     },
   }),
 
@@ -11832,7 +13988,23 @@ export const Actions = {
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
       const db = ctx.db<typeof schema>();
+      const itemRows = await db
+        .select()
+        .from(schema.items)
+        .where(eq(schema.items.id, args.id))
+        .limit(1);
+      await db
+        .delete(schema.itemIngredients)
+        .where(eq(schema.itemIngredients.itemId, args.id));
       await db.delete(schema.items).where(eq(schema.items.id, args.id));
+      await logSecurityEvent(ctx, {
+        kind: "menu_item_deleted",
+        role: "manager",
+        title: `Menu item deleted — ${itemRows[0]?.name ?? args.id}`,
+        detail: itemRows[0]
+          ? `Price was BD ${(itemRows[0].priceFils / 1000).toFixed(3)}`
+          : "",
+      });
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -11866,6 +14038,12 @@ export const Actions = {
           .update(schema.categories)
           .set({ name: args.name })
           .where(eq(schema.categories.id, args.id));
+        await logSecurityEvent(ctx, {
+          kind: "menu_category_saved",
+          role: "manager",
+          title: `Menu category renamed — ${args.name}`,
+          detail: "",
+        });
         ctx.invalidateQueries();
         return { id: args.id };
       }
@@ -11873,6 +14051,12 @@ export const Actions = {
         .insert(schema.categories)
         .values({ name: args.name, sort: 999 })
         .returning();
+      await logSecurityEvent(ctx, {
+        kind: "menu_category_saved",
+        role: "manager",
+        title: `Menu category added — ${args.name}`,
+        detail: "",
+      });
       ctx.invalidateQueries();
       return { id: row?.id ?? 0 };
     },
@@ -11889,6 +14073,11 @@ export const Actions = {
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
       const db = ctx.db<typeof schema>();
+      const catRows = await db
+        .select()
+        .from(schema.categories)
+        .where(eq(schema.categories.id, args.id))
+        .limit(1);
       await db
         .update(schema.items)
         .set({ categoryId: null })
@@ -11896,6 +14085,12 @@ export const Actions = {
       await db
         .delete(schema.categories)
         .where(eq(schema.categories.id, args.id));
+      await logSecurityEvent(ctx, {
+        kind: "menu_category_deleted",
+        role: "manager",
+        title: `Menu category deleted — ${catRows[0]?.name ?? args.id}`,
+        detail: "",
+      });
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -11910,7 +14105,7 @@ export const Actions = {
   // whether a separate code is set for each action.
   getManagerAccount: defineAction({
     description:
-      "Owner/Manager section My Account: the manager's own account data — the login Gmail and phone number as set by the manager (empty while the demo login is still active), whether the real login password is set or the demo login is still active, the Accounts login Gmail and phone number and whether the real Accounts password is set (Accounts Login section; empty while the Accounts demo login is active), whether a separate manager-chosen code is set for Void Bill, Running Order Cancel, Cash Out short/over and Branch Logout (the codes themselves are never shown; the manager can set, change or remove each code any time), whether the Branch Logout code switch is ON (branch Logout asks the manager password/code) or OFF (worker logs out straight away), and menu and branch counts.",
+      "Owner/Manager section My Account: the manager's own account data — the login Gmail and phone number as set by the manager (empty while the demo login is still active), whether the real login password is set or the demo login is still active, the Accounts login Gmail and phone number and whether the real Accounts password is set (Accounts Login section; empty while the Accounts demo login is active), whether a separate manager-chosen code is set for Void Bill, Running Order Cancel and Cash Out short/over (the codes themselves are never shown; the manager can set, change or remove each code any time), the saved Settings Alert Email Address for notification email alerts (empty until the manager saves one in My Account; saving the address is the stored work — no email is claimed sent), whether a separate Clear Notifications password is set in My Account (the password itself is never shown; until one is set, Clear Notifications asks for the manager password), and menu and branch counts. Branch Logout has no password or code — the worker logs out direct.",
     request: z.object({ token: z.string().trim().min(1).max(200) }),
     response: z.object({
       realPasswordSet: z.boolean(),
@@ -11922,11 +14117,11 @@ export const Actions = {
       storeRealPasswordSet: z.boolean(),
       storeEmail: z.string(),
       storePhone: z.string(),
+      settingsAlertEmailAddress: z.string(),
+      clearNotificationsPasswordSet: z.boolean(),
       voidCodeSet: z.boolean(),
       cancelCodeSet: z.boolean(),
       cashoutCodeSet: z.boolean(),
-      logoutCodeSet: z.boolean(),
-      branchLogoutCodeRequired: z.boolean(),
       itemCount: z.number(),
       activeItemCount: z.number(),
       categoryCount: z.number(),
@@ -11949,14 +14144,17 @@ export const Actions = {
           (await storedStorePasswordHash(ctx)) !== null,
         storeEmail: await storedSetting(ctx, "storeEmail"),
         storePhone: await storedSetting(ctx, "storePhone"),
+        settingsAlertEmailAddress: await storedSetting(
+          ctx,
+          "settingsAlertEmailAddress",
+        ),
+        clearNotificationsPasswordSet:
+          (await storedClearNotificationsPasswordHash(ctx)) !== null,
         voidCodeSet: (await storedApprovalCodeHash(ctx, "void")) !== null,
         cancelCodeSet:
           (await storedApprovalCodeHash(ctx, "cancel")) !== null,
         cashoutCodeSet:
           (await storedApprovalCodeHash(ctx, "cashout")) !== null,
-        logoutCodeSet:
-          (await storedApprovalCodeHash(ctx, "logout")) !== null,
-        branchLogoutCodeRequired: await branchLogoutCodeRequired(ctx),
         itemCount: items.length,
         activeItemCount: items.filter((i) => i.active === 1).length,
         categoryCount: cats.length,
@@ -11965,56 +14163,12 @@ export const Actions = {
     },
   }),
 
-  // Branch Logout code ON/OFF switch (owner rule 2026-12-17):
-  // manager only, in My Account, changeable any time. ON:
-  // branch Logout asks the manager password / Branch Logout
-  // code. OFF: worker logs out straight away, no password.
-  setBranchLogoutCode: defineAction({
-    description:
-      "Owner/Manager section My Account, Branch Logout card: the manager turns the Branch Logout code ON or OFF any time (manager only — branch, Accounts and Store Keeper can never change it). ON: pressing Logout at any branch opens the Manager Password / Dashboard / Back sheet and only the manager password or the separate Branch Logout code (set, changed or removed any time in My Account Approval Codes) logs the branch out. OFF: the worker presses Logout and logs out straight away, no password, no sheet, and any waiting logout request is cleared so no branch stays stuck. Default is ON.",
-    request: z.object({
-      token: z.string().trim().min(1).max(200),
-      enabled: z.boolean(),
-    }),
-    response: z.object({
-      ok: z.boolean(),
-      branchLogoutCodeRequired: z.boolean(),
-    }),
-    async handler(ctx, args) {
-      await requireManager(ctx, args.token);
-      const db = ctx.db<typeof schema>();
-      const value = args.enabled ? "on" : "off";
-      await db
-        .insert(schema.settings)
-        .values({ key: "branchLogoutCode", value })
-        .onConflictDoUpdate({
-          target: schema.settings.key,
-          set: { value },
-        });
-      if (!args.enabled) {
-        // Turning OFF clears waiting logout requests everywhere,
-        // so no branch stays stuck waiting for the manager.
-        await db
-          .update(schema.voidApprovals)
-          .set({ status: "cancelled", dotCount: 0, updatedAt: new Date() })
-          .where(
-            and(
-              eq(schema.voidApprovals.kind, "logout"),
-              eq(schema.voidApprovals.status, "pending"),
-            ),
-          );
-      }
-      ctx.invalidateQueries();
-      return { ok: true, branchLogoutCodeRequired: args.enabled };
-    },
-  }),
-
   setManagerApprovalCode: defineAction({
     description:
-      "Owner/Manager section My Account: the manager chooses the separate code for one approval — Void Bill, Running Order Cancel, Cash Out short/over, or Branch Logout — and can set or change it any time. The current manager password is required; from then on that action's approval asks for this code (for Branch Logout, the code works in the branch logout sheet while the Branch Logout switch is ON). The code is stored hashed and never shown again.",
+      "Owner/Manager section My Account: the manager chooses the separate code for one approval — Void Bill, Running Order Cancel, or Cash Out short/over — and can set or change it any time. The current manager password is required; from then on that action's approval asks for this code. The code is stored hashed and never shown again.",
     request: z.object({
       token: z.string().trim().min(1).max(200),
-      kind: z.enum(["void", "cancel", "cashout", "logout"]),
+      kind: z.enum(["void", "cancel", "cashout"]),
       currentPassword: z
         .string()
         .min(1, "Enter the current manager password")
@@ -12035,6 +14189,10 @@ export const Actions = {
           `Current manager password is wrong. ${APPROVAL_KIND_LABELS[args.kind]} code was not changed.`,
         );
       }
+      requireStrongCode(
+        args.newCode,
+        `${APPROVAL_KIND_LABELS[args.kind]} code`,
+      );
       const db = ctx.db<typeof schema>();
       const value = await sha256(
         `lofty-pos:manager-code:${args.kind}:${args.newCode}`,
@@ -12046,6 +14204,12 @@ export const Actions = {
           target: schema.settings.key,
           set: { value },
         });
+      await logSecurityEvent(ctx, {
+        kind: "code_changed",
+        role: "manager",
+        title: `${APPROVAL_KIND_LABELS[args.kind]} code changed`,
+        detail: "Set by Owner / Manager.",
+      });
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -12053,10 +14217,10 @@ export const Actions = {
 
   clearManagerApprovalCode: defineAction({
     description:
-      "Owner/Manager section My Account: removes the separate code the manager chose for one approval (Void Bill, Running Order Cancel, Cash Out short/over, or Branch Logout) — the manager can remove it any time, and that approval goes back to asking for the manager password or the manager code. The current manager password is required.",
+      "Owner/Manager section My Account: removes the separate code the manager chose for one approval (Void Bill, Running Order Cancel, or Cash Out short/over) — the manager can remove it any time, and that approval goes back to asking for the manager password or the manager code. The current manager password is required.",
     request: z.object({
       token: z.string().trim().min(1).max(200),
-      kind: z.enum(["void", "cancel", "cashout", "logout"]),
+      kind: z.enum(["void", "cancel", "cashout"]),
       currentPassword: z
         .string()
         .min(1, "Enter the current manager password")
@@ -12074,14 +14238,587 @@ export const Actions = {
       await db
         .delete(schema.settings)
         .where(eq(schema.settings.key, `managerCode:${args.kind}`));
+      await logSecurityEvent(ctx, {
+        kind: "code_changed",
+        role: "manager",
+        title: `${APPROVAL_KIND_LABELS[args.kind]} code removed`,
+        detail: "Removed by Owner / Manager.",
+      });
       ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  // Clear Notifications Password (owner order 2026-12-18):
+  // Owner/Manager My Account ka apna saaf option — yahi woh
+  // password hai jo Notifications ke Clear Now par lagta hai.
+  // Set/change/remove ke liye current manager password lazmi
+  // hai; sirf hash save hota hai, password kabhi wapas nahi
+  // dikhta. Remove karne par Clear Notifications phir manager
+  // password maangta hai.
+  setClearNotificationsPassword: defineAction({
+    description:
+      "Owner/Manager section My Account, Clear Notifications Password: the manager sets or changes the password that Clear Notifications asks for in Manager, Accounts and Store Keeper alike. The current manager password is required; from then on only this password clears notifications (the manager password no longer does). Stored hashed and never shown. Branch, Accounts and Store Keeper cannot see or change it.",
+    request: z.object({
+      token: z.string().trim().min(1).max(200),
+      currentPassword: z
+        .string()
+        .min(1, "Enter the current manager password")
+        .max(60),
+      newPassword: z
+        .string()
+        .trim()
+        .min(1, "Enter the new Clear Notifications password")
+        .max(60),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      if (!(await checkManagerPassword(ctx, args.currentPassword))) {
+        throw new Error(
+          "Current manager password is wrong. Clear Notifications password was not changed.",
+        );
+      }
+      requireStrongPassword(
+        args.newPassword,
+        "Clear Notifications password",
+      );
+      const value = await sha256(
+        `lofty-pos:clear-notifications-password:${args.newPassword}`,
+      );
+      await saveSetting(ctx, "clearNotificationsPassword", value);
+      await logSecurityEvent(ctx, {
+        kind: "password_changed",
+        role: "manager",
+        title: "Clear Notifications password changed",
+        detail: "Set by Owner / Manager.",
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  clearClearNotificationsPassword: defineAction({
+    description:
+      "Owner/Manager section My Account, Clear Notifications Password: removes the separate Clear Notifications password — Clear Notifications then asks for the manager password again (demo lofty-manager until the real manager login is set). The current manager password is required. Branch, Accounts and Store Keeper cannot see or change it.",
+    request: z.object({
+      token: z.string().trim().min(1).max(200),
+      currentPassword: z
+        .string()
+        .min(1, "Enter the current manager password")
+        .max(60),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      if (!(await checkManagerPassword(ctx, args.currentPassword))) {
+        throw new Error(
+          "Current manager password is wrong. Clear Notifications password was not removed.",
+        );
+      }
+      await saveSetting(ctx, "clearNotificationsPassword", "");
+      await logSecurityEvent(ctx, {
+        kind: "password_changed",
+        role: "manager",
+        title: "Clear Notifications password removed",
+        detail: "Clear Notifications asks for the manager password again.",
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  // ---- Security system (owner order 2026-12-18) ----
+  // Owner/Manager Settings > Security only. Every action here
+  // calls requireManager first, so Branch, Accounts and Store
+  // Keeper tokens are refused on the server — hiding the
+  // option on their screens is never the only lock.
+  getSecurityStatus: defineAction({
+    description:
+      "Owner/Manager Settings > Security status summary: Login Protection state (wrong attempts allowed, lock minutes, current failed attempts and lock time for the manager login), two-factor authentication ON/OFF, auto-lock setting, last Owner/Manager login time, failed logins today, active sessions count, and which demo logins are still active (manager, Accounts, Store Keeper, branches on demo) so demo credentials are replaced before real branch use. Manager only — Branch, Accounts and Store Keeper are refused.",
+    request: z.object({ ...managerAuth }),
+    response: z.object({
+      loginProtection: z.object({
+        maxFailures: z.number(),
+        lockMinutes: z.number(),
+        managerFailedAttempts: z.number(),
+        managerLockedUntil: z.string().nullable(),
+      }),
+      twoFactorEnabled: z.boolean(),
+      autoLockMinutes: z.number(),
+      lastManagerLoginAt: z.string().nullable(),
+      failedLoginsToday: z.number(),
+      activeSessions: z.number(),
+      demo: z.object({
+        manager: z.boolean(),
+        accounts: z.boolean(),
+        store: z.boolean(),
+        branchesDemo: z.number(),
+        branchesTotal: z.number(),
+      }),
+    }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const attemptRows = await db
+        .select()
+        .from(schema.loginAttempts)
+        .where(eq(schema.loginAttempts.attemptKey, "manager"))
+        .limit(1);
+      const attempt = attemptRows[0];
+      const now = Date.now();
+      const events = await db
+        .select()
+        .from(schema.securityEvents)
+        .orderBy(desc(schema.securityEvents.id))
+        .limit(500);
+      const lastLogin = events.find(
+        (e) => e.kind === "login_success" && e.role === "manager",
+      );
+      const todayStart = bahrainDayStart(0).getTime();
+      const sessions = await db.select().from(schema.authSessions);
+      const branches = await loadBranches(ctx);
+      const settingRows = await db.select().from(schema.settings);
+      const settingKeys = new Set(settingRows.map((r) => r.key));
+      return {
+        loginProtection: {
+          maxFailures: LOGIN_MAX_FAILURES,
+          lockMinutes: LOGIN_LOCK_MINUTES,
+          managerFailedAttempts: attempt?.failures ?? 0,
+          managerLockedUntil:
+            attempt?.lockedUntil &&
+            attempt.lockedUntil.getTime() > now
+              ? attempt.lockedUntil.toISOString()
+              : null,
+        },
+        twoFactorEnabled: await managerTwoFactorEnabled(ctx),
+        autoLockMinutes: await managerAutoLockMinutes(ctx),
+        lastManagerLoginAt: lastLogin
+          ? lastLogin.createdAt.toISOString()
+          : null,
+        failedLoginsToday: events.filter(
+          (e) =>
+            e.kind === "login_failed" &&
+            e.createdAt.getTime() >= todayStart,
+        ).length,
+        activeSessions: sessions.filter(
+          (s) => !s.revokedAt && s.expiresAt.getTime() > now,
+        ).length,
+        demo: {
+          manager: (await storedManagerPasswordHash(ctx)) === null,
+          accounts: (await storedAccountsPasswordHash(ctx)) === null,
+          store: (await storedStorePasswordHash(ctx)) === null,
+          branchesDemo: branches.filter(
+            (b) => !settingKeys.has(`branchPw:${b.code}`),
+          ).length,
+          branchesTotal: branches.length,
+        },
+      };
+    },
+  }),
+
+  listSecurityEvents: defineAction({
+    description:
+      "Owner/Manager Settings > Security > Security Events: the audit log, newest first — logins (success, failed, locked), logouts, password/code/PIN changes, Clear Notifications, approvals approved/refused, Void Bill, Running Order Cancel, Cash Out short/over and offline review, refunds, menu changes, two-factor and auto-lock changes, session revoke. Search text and kind filter apply on the server. No role can edit or delete an event. Manager only.",
+    request: z.object({
+      ...managerAuth,
+      search: z.string().trim().max(80).default(""),
+      kind: z.string().trim().max(40).default("all"),
+    }),
+    response: z.object({
+      events: z.array(
+        z.object({
+          id: z.number(),
+          kind: z.string(),
+          role: z.string(),
+          branchCode: z.string(),
+          branchName: z.string(),
+          title: z.string(),
+          detail: z.string(),
+          createdAt: z.string(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const branches = await loadBranches(ctx);
+      const rows = await db
+        .select()
+        .from(schema.securityEvents)
+        .orderBy(desc(schema.securityEvents.id))
+        .limit(1000);
+      const needle = args.search.toLowerCase();
+      const events = rows
+        .filter((e) => args.kind === "all" || e.kind === args.kind)
+        .filter((e) => {
+          if (!needle) return true;
+          const branchName = e.branchCode
+            ? branchNameOf(e.branchCode, branches)
+            : "";
+          return `${e.title} ${e.detail} ${e.role} ${e.kind} ${branchName}`
+            .toLowerCase()
+            .includes(needle);
+        })
+        .slice(0, 200)
+        .map((e) => ({
+          id: e.id,
+          kind: e.kind,
+          role: e.role,
+          branchCode: e.branchCode,
+          branchName: e.branchCode
+            ? branchNameOf(e.branchCode, branches)
+            : "",
+          title: e.title,
+          detail: e.detail,
+          createdAt: e.createdAt.toISOString(),
+        }));
+      return { events };
+    },
+  }),
+
+  listActiveSessions: defineAction({
+    description:
+      "Owner/Manager Settings > Security > Active Sessions: every live login session — Owner/Manager, Accounts, Store Keeper and branches — with role, branch, device/browser label from login, login time, last active time and expiry; the caller's own session is marked current. Manager only.",
+    request: z.object({ ...managerAuth }),
+    response: z.object({
+      sessions: z.array(
+        z.object({
+          id: z.number(),
+          role: z.string(),
+          roleLabel: z.string(),
+          branchCode: z.string(),
+          branchName: z.string(),
+          device: z.string(),
+          createdAt: z.string(),
+          lastSeenAt: z.string(),
+          expiresAt: z.string(),
+          current: z.boolean(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const branches = await loadBranches(ctx);
+      const current = await findAuthSession(ctx, args.token);
+      const now = Date.now();
+      const rows = (await db.select().from(schema.authSessions))
+        .filter((s) => !s.revokedAt && s.expiresAt.getTime() > now)
+        .sort((a, b) => b.lastSeenAt.getTime() - a.lastSeenAt.getTime());
+      return {
+        sessions: rows.map((s) => ({
+          id: s.id,
+          role: s.role,
+          roleLabel:
+            SECURITY_ROLE_LABELS[s.role as SecurityRole] ?? s.role,
+          branchCode: s.branchCode,
+          branchName: s.branchCode
+            ? branchNameOf(s.branchCode, branches)
+            : "",
+          device: s.device,
+          createdAt: s.createdAt.toISOString(),
+          lastSeenAt: s.lastSeenAt.toISOString(),
+          expiresAt: s.expiresAt.toISOString(),
+          current: current?.id === s.id,
+        })),
+      };
+    },
+  }),
+
+  revokeSession: defineAction({
+    description:
+      "Owner/Manager Settings > Security > Active Sessions: ends one login session at once — that device must log in again; its token stops working on the server immediately. Manager only.",
+    request: z.object({
+      ...managerAuth,
+      sessionId: z.number().int().positive(),
+    }),
+    response: z.object({ ok: z.boolean(), wasCurrent: z.boolean() }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.authSessions)
+        .where(eq(schema.authSessions.id, args.sessionId))
+        .limit(1);
+      const row = rows[0];
+      if (!row || row.revokedAt) {
+        throw new Error("This session is already ended.");
+      }
+      const current = await findAuthSession(ctx, args.token);
+      await db
+        .update(schema.authSessions)
+        .set({ revokedAt: new Date() })
+        .where(eq(schema.authSessions.id, row.id));
+      const branches = await loadBranches(ctx);
+      await logSecurityEvent(ctx, {
+        kind: "session_revoked",
+        role: "manager",
+        branchCode: row.branchCode,
+        title: "Session ended by Owner / Manager",
+        detail: `${SECURITY_ROLE_LABELS[row.role as SecurityRole] ?? row.role}${row.branchCode ? ` · Lofty ${branchNameOf(row.branchCode, branches)} Branch` : ""}${row.device ? ` · ${row.device}` : ""}`,
+      });
+      ctx.invalidateQueries();
+      return { ok: true, wasCurrent: current?.id === row.id };
+    },
+  }),
+
+  logoutAllDevices: defineAction({
+    description:
+      "Owner/Manager Settings > Security > Active Sessions: Logout All Other Devices — every live session except this Owner/Manager device ends at once (branches, Accounts, Store Keeper and other manager devices must log in again). Manager only.",
+    request: z.object({ ...managerAuth }),
+    response: z.object({ ok: z.boolean(), revokedCount: z.number() }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      const current = await findAuthSession(ctx, args.token);
+      const revokedCount = await revokeSessions(ctx, {
+        exceptId: current?.id,
+      });
+      await logSecurityEvent(ctx, {
+        kind: "logout_all",
+        role: "manager",
+        title: "Logout all other devices",
+        detail: `${revokedCount} session${revokedCount === 1 ? "" : "s"} ended by Owner / Manager.`,
+      });
+      ctx.invalidateQueries();
+      return { ok: true, revokedCount };
+    },
+  }),
+
+  setSecurityAutoLock: defineAction({
+    description:
+      "Owner/Manager Settings > Security > Auto-Lock: how long the Owner/Manager session can sit unused before it locks and login is required again — 1, 5, 15 or 30 minutes, or Never (0). The current manager password is required. Enforced on the server from the last real user touch, never from dashboard polling. Manager only.",
+    request: z.object({
+      ...managerAuth,
+      minutes: z.union([
+        z.literal(0),
+        z.literal(1),
+        z.literal(5),
+        z.literal(15),
+        z.literal(30),
+      ]),
+      currentPassword: z
+        .string()
+        .min(1, "Enter the current manager password")
+        .max(60),
+    }),
+    response: z.object({ ok: z.boolean(), autoLockMinutes: z.number() }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      if (!(await checkManagerPassword(ctx, args.currentPassword))) {
+        throw new Error(
+          "Current manager password is wrong. Auto-Lock was not changed.",
+        );
+      }
+      await saveSecuritySetting(
+        ctx,
+        "autoLockMinutes",
+        args.minutes === 0 ? "" : String(args.minutes),
+      );
+      // This device is in use right now: the new time counts
+      // from here, so choosing 1 minute never locks instantly.
+      const current = await findAuthSession(ctx, args.token);
+      if (current) {
+        const db = ctx.db<typeof schema>();
+        await db
+          .update(schema.authSessions)
+          .set({ lastActiveAt: new Date(), lastSeenAt: new Date() })
+          .where(eq(schema.authSessions.id, current.id));
+      }
+      await logSecurityEvent(ctx, {
+        kind: "auto_lock_changed",
+        role: "manager",
+        title: "Auto-Lock changed",
+        detail:
+          args.minutes === 0
+            ? "Auto-Lock is now Never."
+            : `Auto-Lock is now ${args.minutes} minute${args.minutes === 1 ? "" : "s"}.`,
+      });
+      ctx.invalidateQueries();
+      return { ok: true, autoLockMinutes: args.minutes };
+    },
+  }),
+
+  startManagerTwoFactorSetup: defineAction({
+    description:
+      "Owner/Manager Settings > Security > Two-Factor Authentication: starts authenticator-app setup — the current manager password is required; returns the setup secret key and otpauth link to add in Google Authenticator / Microsoft Authenticator / Authy. Nothing turns on until confirmManagerTwoFactor verifies a correct 6-digit code. Manager only.",
+    request: z.object({
+      ...managerAuth,
+      currentPassword: z
+        .string()
+        .min(1, "Enter the current manager password")
+        .max(60),
+    }),
+    response: z.object({ secret: z.string(), otpauthUrl: z.string() }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      if (await managerTwoFactorEnabled(ctx)) {
+        throw new Error(
+          "Two-factor authentication is already ON. Turn it off first to set it up again.",
+        );
+      }
+      if (!(await checkManagerPassword(ctx, args.currentPassword))) {
+        throw new Error(
+          "Current manager password is wrong. Two-factor setup was not started.",
+        );
+      }
+      const secret = newTotpSecret();
+      await saveSecuritySetting(ctx, "totpPendingSecret", secret);
+      await saveSecuritySetting(
+        ctx,
+        "totpPendingAt",
+        String(Date.now()),
+      );
+      return {
+        secret,
+        otpauthUrl: `otpauth://totp/Lofty%20POS:Owner%20Manager?secret=${secret}&issuer=Lofty%20POS&digits=6&period=30`,
+      };
+    },
+  }),
+
+  confirmManagerTwoFactor: defineAction({
+    description:
+      "Owner/Manager Settings > Security > Two-Factor Authentication: verifies the 6-digit authenticator code for the pending setup and turns two-factor authentication ON — Owner/Manager login then asks for the code after the password. Other manager devices are logged out. Manager only.",
+    request: z.object({
+      ...managerAuth,
+      code: z.string().trim().min(1, "Enter the 6-digit code").max(10),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      const pending = await securitySetting(ctx, "totpPendingSecret");
+      const pendingAt = Number(
+        await securitySetting(ctx, "totpPendingAt"),
+      );
+      if (!pending || Date.now() - pendingAt > 10 * 60 * 1000) {
+        throw new Error(
+          "Setup time is over. Start two-factor setup again.",
+        );
+      }
+      if (!(await verifyTotp(pending, args.code))) {
+        throw new Error(
+          "Code is wrong. Open your authenticator app and enter the current 6-digit code. Two-factor authentication was not turned on.",
+        );
+      }
+      await saveSecuritySetting(ctx, "totpSecret", pending);
+      await saveSecuritySetting(ctx, "totpEnabled", "1");
+      await saveSecuritySetting(ctx, "totpPendingSecret", "");
+      await saveSecuritySetting(ctx, "totpPendingAt", "");
+      const current = await findAuthSession(ctx, args.token);
+      await revokeSessions(ctx, {
+        role: "manager",
+        exceptId: current?.id,
+      });
+      await logSecurityEvent(ctx, {
+        kind: "two_factor_on",
+        role: "manager",
+        title: "Two-factor authentication turned ON",
+        detail:
+          "Owner / Manager login now asks for the authenticator code. Other manager devices were logged out.",
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  disableManagerTwoFactor: defineAction({
+    description:
+      "Owner/Manager Settings > Security > Two-Factor Authentication: turns two-factor authentication OFF — the current manager password AND a correct authenticator code are both required. Manager only.",
+    request: z.object({
+      ...managerAuth,
+      currentPassword: z
+        .string()
+        .min(1, "Enter the current manager password")
+        .max(60),
+      code: z.string().trim().min(1, "Enter the 6-digit code").max(10),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      if (!(await managerTwoFactorEnabled(ctx))) {
+        throw new Error("Two-factor authentication is already OFF.");
+      }
+      if (!(await checkManagerPassword(ctx, args.currentPassword))) {
+        throw new Error(
+          "Current manager password is wrong. Two-factor authentication stays ON.",
+        );
+      }
+      const secret = await securitySetting(ctx, "totpSecret");
+      if (!(await verifyTotp(secret, args.code))) {
+        throw new Error(
+          "Code is wrong. Two-factor authentication stays ON.",
+        );
+      }
+      await saveSecuritySetting(ctx, "totpSecret", "");
+      await saveSecuritySetting(ctx, "totpEnabled", "");
+      await saveSecuritySetting(ctx, "totpPendingSecret", "");
+      await saveSecuritySetting(ctx, "totpPendingAt", "");
+      await logSecurityEvent(ctx, {
+        kind: "two_factor_off",
+        role: "manager",
+        title: "Two-factor authentication turned OFF",
+        detail: "Turned off by Owner / Manager with password + code.",
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  touchManagerSession: defineAction({
+    description:
+      "Owner/Manager auto-lock heartbeat from real user touch (tap/key) on the dashboard: moves the session's last-active time so Auto-Lock counts idle time only. Dashboard polling never calls this. Manager only.",
+    request: z.object({ ...managerAuth }),
+    response: z.object({ ok: z.boolean(), autoLockMinutes: z.number() }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      const current = await findAuthSession(ctx, args.token);
+      if (current) {
+        const db = ctx.db<typeof schema>();
+        await db
+          .update(schema.authSessions)
+          .set({ lastActiveAt: new Date(), lastSeenAt: new Date() })
+          .where(eq(schema.authSessions.id, current.id));
+      }
+      return {
+        ok: true,
+        autoLockMinutes: await managerAutoLockMinutes(ctx),
+      };
+    },
+  }),
+
+  logoutSession: defineAction({
+    description:
+      "Ends the caller's own login session on the server (any role) and records the logout in Security Events. The device clears its saved login either way; an unknown or already-ended token still answers ok.",
+    request: z.object({ token: z.string().trim().min(1).max(200) }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args) {
+      const session = await findAuthSession(ctx, args.token);
+      if (session) {
+        const db = ctx.db<typeof schema>();
+        await db
+          .update(schema.authSessions)
+          .set({ revokedAt: new Date() })
+          .where(eq(schema.authSessions.id, session.id));
+        const role = session.role as SecurityRole;
+        await logSecurityEvent(ctx, {
+          kind: "logout",
+          role,
+          branchCode: session.branchCode,
+          title: `${SECURITY_ROLE_LABELS[role] ?? session.role} logout`,
+          detail: session.branchCode
+            ? `Lofty ${branchNameOf(session.branchCode, await loadBranches(ctx))} Branch${session.device ? ` · ${session.device}` : ""}`
+            : session.device,
+        });
+        ctx.invalidateQueries();
+      }
       return { ok: true };
     },
   }),
 
   getShiftStatus: defineAction({
     description:
-      "Cash In gate for the logged-in branch: whether punching and all options are open (Cash In done for this shift) or locked until Cash In, with the last Cash In amount/time, last Cash Out time, and logoutCodeRequired — the manager's Branch Logout ON/OFF switch (true: branch Logout asks the manager password/code; false: worker logs out straight away).",
+      "Cash In gate for the logged-in branch: whether punching and all options are open (Cash In done for this shift) or locked until Cash In, with the last Cash In amount/time and last Cash Out time. Branch Logout is direct with no password.",
     request: z.object({ ...branchAuth }),
     // Aaj ki Daily Inventory sheet bhi isi jawab ke saath jaati
     // hai: branch login/home par yeh jawab device par save ho
@@ -12307,7 +15044,7 @@ export const Actions = {
 
   getCashSummary: defineAction({
     description:
-      "Cash Out picture for the logged-in branch's current shift — everything since the last Cash Out, across midnight, so a shift that was never cashed out keeps its full sale: sales split by Cash, Card, BenefitPay, Apple Pay, Talabat, Jahez and more, cash in, cash sales, cash out entries, expected drawer cash, void bills and cancelled orders, plus when the shift's Cash In was done. Preview only; nothing is saved.",
+      "Cash Out picture for the logged-in branch's current shift — everything since the last Cash Out, across midnight, so a shift that was never cashed out keeps its full sale: sales split by Cash, Card, BenefitPay, Apple Pay, Talabat, Jahez and more, cash in, cash sales, cash out entries, expected drawer cash, void bills and cancelled orders, plus when the shift's Cash In was done, and each payment way's punched bills (bill number, time, amount) for its Details list. Preview only; nothing is saved.",
     request: z.object({ ...branchAuth }),
     response: z.object({ summary: cashSummarySchema }),
     async handler(ctx, args) {
@@ -12318,7 +15055,7 @@ export const Actions = {
 
   saveCashOut: defineAction({
     description:
-      "Cash Out: the worker counts the drawer note by note (BD 20 down to 25 fils); this saves the count against the expected cash and returns the one full cash summary bill with the sales split, difference, void bills and cancelled orders. If the counted cash is SHORT or OVER, the manager code is required first, the same as Void Bill: the branch sheet shows the amount big and clear with the required Reason / Incident Report box and ABC keyboard below, the worker writes the reason there and sends the request to the Owner/Manager section, then the Waiting for manager sheet shows with Back and Done on (only masked dots show while the manager types, and Logout also needs the manager's Branch Logout code), but while the approval is pending punching, Pickup, Cash In and every other work option stay dim and disabled — only Cash Out (reopens the waiting sheet) and Logout stay bright — until the manager enters the correct Cash Out code there (the Reason / Incident Report is written by the worker at the branch before sending and shown to the manager read-only), then Cash Out saves by itself with that approved request (approvalId) tied to the exact counted / expected / difference figures and the summary bill comes up, or the manager refuses and the count screen returns for a recount. Reload / re-login to the same branch while pending returns to the same locked state. Without approval and the written reason, a short/over Cash Out is not saved. The summary bill itself writes the SHORT by BD X.XXX / OVER by BD X.XXX line and, under it, the branch worker's Reason / Incident Report — on the branch receipt, its print and download, and the Manager Cash Out bill alike; an exact Cash Out bill carries neither line. The manager password can also be given directly (managerPassword) instead of an approval, with the branch worker's Reason / Incident Report in reason — both are required that way too. An exact Cash Out (difference 0) needs no manager code and no approval screen. Cash Out closes the shift — punching and all options lock again until the next Cash In. Top dashboard Total Sale: this Cash Out alone does not remove the top total — it stays until every active branch has cashed out (branch count from the live branch list); this branch stays done and any sale it punches after this Cash Out is next-day sale held out of the top until every branch has cashed out; when this is the last branch, the new day starts, the top resets and the held next-day sale shows (topSaleReset true), with old bills kept in history/reports.",
+      "Cash Out: the worker counts the drawer note by note (BD 20 down to 25 fils); this saves the count against the expected cash and returns the one full cash summary bill with the sales split, difference, void bills and cancelled orders. If the counted cash is SHORT or OVER, the manager code is required first, the same as Void Bill: the branch sheet shows the amount big and clear with the required Reason / Incident Report box and ABC keyboard below, the worker writes the reason there and sends the request to the Owner/Manager section, then the Waiting for manager sheet shows with Back and Done on (only masked dots show while the manager types, and Logout is direct, no password), but while the approval is pending punching, Pickup, Cash In and every other work option stay dim and disabled — only Cash Out (reopens the waiting sheet) and Logout stay bright — until the manager enters the correct Cash Out code there (the Reason / Incident Report is written by the worker at the branch before sending and shown to the manager read-only), then Cash Out saves by itself with that approved request (approvalId) tied to the exact counted / expected / difference figures and the summary bill comes up, or the manager refuses and the count screen returns for a recount. Reload / re-login to the same branch while pending returns to the same locked state. Without approval and the written reason, a short/over Cash Out is not saved. The summary bill itself writes the SHORT by BD X.XXX / OVER by BD X.XXX line and, under it, the branch worker's Reason / Incident Report — on the branch receipt, its print and download, and the Manager Cash Out bill alike; an exact Cash Out bill carries neither line. The manager password can also be given directly (managerPassword) instead of an approval, with the branch worker's Reason / Incident Report in reason — both are required that way too. An exact Cash Out (difference 0) needs no manager code and no approval screen. Cash Out closes the shift — punching and all options lock again until the next Cash In. Top dashboard Total Sale: this Cash Out alone does not remove the top total — it stays until every active branch has cashed out (branch count from the live branch list); this branch stays done and any sale it punches after this Cash Out is next-day sale held out of the top until every branch has cashed out; when this is the last branch, the new day starts, the top resets and the held next-day sale shows (topSaleReset true), with old bills kept in history/reports.",
     request: z.object({
       ...branchAuth,
       workerName: z.string().trim().max(60).default(""),
@@ -12331,6 +15068,11 @@ export const Actions = {
       // instead. Required either way when the cash is
       // short/over; exact cash needs no reason and stores none.
       reason: z.string().trim().max(1000).default(""),
+      // Cancel reason option selected at the branch (Guest
+      // Care / Guest Request / Manager Decision / IR) for
+      // the direct-code / offline paths; with an approvalId
+      // it comes from the approved request.
+      reasonOption: reasonOptionField,
       clientRef: z.string().trim().max(80).default(""),
       // Internet band honay par device queue mein save hua
       // Cash Out (owner order 2026-12-17: offline mein sab
@@ -12448,12 +15190,21 @@ export const Actions = {
       // for these exact figures, and the branch worker's written
       // Reason / Incident Report. Exact cash needs neither.
       let reason = "";
+      let reasonOption = "";
       let offlineReview = false;
       if (summary.differenceFils !== 0) {
         const shortOver =
           summary.differenceFils < 0
             ? `SHORT by BD ${(-summary.differenceFils / 1000).toFixed(3)}`
             : `OVER by BD ${(summary.differenceFils / 1000).toFixed(3)}`;
+        const offlineStampOk =
+          args.offlineQueued && args.clientRef
+            ? await plausibleOfflineCashOutStamp(
+                ctx,
+                branch,
+                args.clientCreatedAt,
+              )
+            : false;
         if (args.approvalId > 0) {
           const approval = await loadVoidApproval(ctx, args.approvalId);
           if (
@@ -12470,23 +15221,37 @@ export const Actions = {
             );
           }
           reason = approval.managerReason.trim() || args.reason;
+          reasonOption = approval.reasonOption;
+          if (!isApprovalReasonOption(reasonOption)) {
+            throw new Error(
+              `Cash is ${shortOver}. Select the reason first — Guest Care, Guest Request, Manager Decision or IR — at the branch Cash Out screen. Cash Out was not saved.`,
+            );
+          }
           if (!reason) {
             throw new Error(
               `Cash is ${shortOver}. Manager approval is not ready for this count — Cash Out was not saved. The worker must write the Reason / Incident Report at the branch and the manager must enter the correct code in the Manager section first.`,
             );
           }
-        } else if (args.offlineQueued && args.clientRef && args.reason) {
+        } else if (
+          offlineStampOk &&
+          // Mistake fix 2026-12-18: the offline path now also
+          // needs the device-queue replay stamp (clientCreatedAt,
+          // stamped only when the queue syncs). A direct online
+          // call that only sets offlineQueued + reason no longer
+          // skips the manager code — it falls to the code check
+          // below like every online short/over Cash Out.
+          args.clientCreatedAt &&
+          args.reason &&
+          isApprovalReasonOption(args.reasonOption)
+        ) {
+          reasonOption = args.reasonOption;
           // Offline short/over Cash Out: branch reason lazmi hai
           // aur entry device queue se aayi hai (clientRef) — bina
           // reason ke yeh raasta band hai, aur sync par manager
           // review record bhi banta hai (neeche).
           offlineReview = true;
           reason = args.reason;
-        } else if (
-          args.offlineQueued &&
-          args.clientRef &&
-          args.clientCreatedAt
-        ) {
+        } else if (offlineStampOk) {
           // Sync fix (owner video 2026-12-17): count device par
           // exact tha, is liye reason likha hi nahi gaya, lekin
           // sync tak server figures badal gaye (queued bills
@@ -12500,11 +15265,20 @@ export const Actions = {
           // SHORT/OVER + yeh reason likhta hai, aur manager
           // review record bhi banta hai (neeche).
           offlineReview = true;
+          reasonOption = isApprovalReasonOption(args.reasonOption)
+            ? args.reasonOption
+            : "";
           reason =
+            args.reason ||
             "Offline Cash Out — count was exact on the device; difference found on sync. Manager review.";
         } else if (
-          !(await checkApprovalCode(ctx, "cashout", args.managerPassword)) &&
-          !(await checkManagerPassword(ctx, args.managerPassword))
+          !(await checkApprovalCodeLimited(
+            ctx,
+            "cashout",
+            branch,
+            args.managerPassword,
+            "Cash Out was not saved.",
+          ))
         ) {
           throw new Error(
             `Cash is ${shortOver}. Manager code is required — Cash Out was not saved. Write the Reason / Incident Report at the branch, send the request and the manager will enter the code in the Manager section.`,
@@ -12513,8 +15287,13 @@ export const Actions = {
           throw new Error(
             `Cash is ${shortOver}. Manager code is required — Cash Out was not saved. The Reason / Incident Report must also be written at the branch before approving.`,
           );
+        } else if (!isApprovalReasonOption(args.reasonOption)) {
+          throw new Error(
+            `Cash is ${shortOver}. Select the reason first — Guest Care, Guest Request, Manager Decision or IR. Cash Out was not saved.`,
+          );
         } else {
           reason = args.reason;
+          reasonOption = args.reasonOption;
         }
       }
       const [row] = await db
@@ -12532,6 +15311,7 @@ export const Actions = {
           // with it) and written into the snapshot below, on
           // the bill itself under the SHORT/OVER line.
           managerReason: reason,
+          reasonOption,
           clientRef: args.clientRef,
           createdAt: clientDate(args.clientCreatedAt),
         })
@@ -12540,6 +15320,7 @@ export const Actions = {
       const saved: CashSummary = {
         ...summary,
         managerReason: reason,
+        reasonOption,
         id: row.id,
         generatedAt: row.createdAt.toISOString(),
       };
@@ -12561,6 +15342,7 @@ export const Actions = {
           countedFils: summary.countedFils,
           expectedFils: summary.expectedCashFils,
           managerReason: `OFFLINE CASH OUT — MANAGER REVIEW: ${reason}`,
+          reasonOption,
           status: "pending",
         });
       }
@@ -12569,6 +15351,17 @@ export const Actions = {
           .update(schema.voidApprovals)
           .set({ status: "done", dotCount: 0, updatedAt: new Date() })
           .where(eq(schema.voidApprovals.id, args.approvalId));
+      }
+      if (summary.differenceFils !== 0) {
+        await logSecurityEvent(ctx, {
+          kind: offlineReview
+            ? "cashout_offline_review"
+            : "cashout_short_over",
+          role: "branch",
+          branchCode: branch.code,
+          title: `Cash Out ${summary.differenceFils < 0 ? "SHORT" : "OVER"} — Lofty ${branch.name} Branch`,
+          detail: `${summary.differenceFils < 0 ? "SHORT" : "OVER"} by BD ${(Math.abs(summary.differenceFils) / 1000).toFixed(3)} · Counted BD ${(summary.countedFils / 1000).toFixed(3)} · Expected BD ${(summary.expectedCashFils / 1000).toFixed(3)}${reasonOption ? ` · Reason: ${reasonOption}` : ""}${offlineReview ? " · Saved offline, manager review waiting" : " · Manager approved"}`,
+        });
       }
       // Top Total Sale cycle: if this was the last active branch
       // to Cash Out, the top total resets now (next day starts);
@@ -12616,6 +15409,7 @@ export const Actions = {
               // get it back from the record, so their receipt,
               // print and download carry it too.
               managerReason: row.managerReason || parsed.data.managerReason,
+              reasonOption: row.reasonOption || parsed.data.reasonOption,
             });
         } catch {
           /* a snapshot that no longer parses is skipped, never guessed */
@@ -12633,6 +15427,81 @@ export const Actions = {
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
       return { methods: await loadPaymentMethods(ctx) };
+    },
+  }),
+
+  getManagerNotificationSettings: defineAction({
+    description:
+      "Owner/Manager Notification Settings screen: the saved Push / Email on-off choices for Void Bill approval, Cash short or over alert, Branch offline alert, Low stock alert and Daily sales report. Manager only — branch, Accounts and Store Keeper logins cannot read or change these settings.",
+    request: z.object({ token: z.string().max(200) }),
+    response: z.object({ settings: notificationSettingsSchema }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      return { settings: await loadNotificationSettings(ctx) };
+    },
+  }),
+
+  saveManagerNotificationSettings: defineAction({
+    description:
+      "Owner/Manager Notification Settings screen, Save Changes button: saves the whole Push / Email on-off set for Void Bill approval, Cash short or over alert, Branch offline alert, Low stock alert and Daily sales report on the server, so the choices stay saved after logout, reload and restart. Manager only.",
+    request: z.object({
+      token: z.string().max(200),
+      settings: notificationSettingsSchema,
+    }),
+    response: z.object({
+      settings: notificationSettingsSchema,
+      saved: z.literal(true),
+    }),
+    async handler(
+      ctx,
+      args,
+    ): Promise<{ settings: NotificationSettings; saved: true }> {
+      await requireManager(ctx, args.token);
+      await saveSetting(
+        ctx,
+        "notificationSettingsJson",
+        JSON.stringify(args.settings),
+      );
+      ctx.invalidateQueries();
+      return { settings: args.settings, saved: true };
+    },
+  }),
+
+  // Settings Alert Email Address (owner order 2026-12-18): its
+  // own option inside Owner/Manager My Account. The manager
+  // writes the email address where notification email alerts
+  // are to go and presses Save; the address is stored on the
+  // server (settings key settingsAlertEmailAddress) so it
+  // stays after reload and login, and can be changed or
+  // cleared (empty save) any time. A wrong email is refused
+  // and nothing saves. Manager only — branch, Accounts and
+  // Store Keeper never see or change it. Saving the address
+  // is the real work here; no "email sent" is claimed.
+  saveSettingsAlertEmailAddress: defineAction({
+    description:
+      "Owner/Manager My Account, Settings Alert Email Address option, Save button: saves the email address for notification email alerts on the server so it stays saved after reload and login and can be changed any time; saving an empty address clears it. A wrong email address is refused with a clear error and nothing saves. Manager only — branch, Accounts and Store Keeper cannot read or change it. This saves the address only; it does not claim any email was sent.",
+    request: z.object({
+      token: z.string().trim().min(1).max(200),
+      email: z.string().trim().max(254, "Email address is too long."),
+    }),
+    response: z.object({
+      settingsAlertEmailAddress: z.string(),
+      saved: z.literal(true),
+    }),
+    async handler(
+      ctx,
+      args,
+    ): Promise<{ settingsAlertEmailAddress: string; saved: true }> {
+      await requireManager(ctx, args.token);
+      const email = args.email.trim();
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+        throw new Error(
+          "Enter a correct email address, like name@example.com. Nothing was saved.",
+        );
+      }
+      await saveSetting(ctx, "settingsAlertEmailAddress", email);
+      ctx.invalidateQueries();
+      return { settingsAlertEmailAddress: email, saved: true };
     },
   }),
 
@@ -12929,7 +15798,7 @@ export const Actions = {
         throw new Error("This backup is not on the list. Refresh and try again.");
       const { tables } = parseBackupContent(row.content);
       await saveBeforeRestoreBackup(ctx);
-      const totalRecords = await restoreBackupTables(ctx, tables);
+      const totalRecords = await restoreBackupTables(ctx, tables, args.token);
       return { totalRecords, backupDate: row.backupDate };
     },
   }),
@@ -12946,7 +15815,7 @@ export const Actions = {
       await requireManager(ctx, args.token);
       const { tables } = parseBackupContent(args.content);
       await saveBeforeRestoreBackup(ctx);
-      const totalRecords = await restoreBackupTables(ctx, tables);
+      const totalRecords = await restoreBackupTables(ctx, tables, args.token);
       return { totalRecords };
     },
   }),
@@ -13080,7 +15949,7 @@ export const Actions = {
               clientRef: `${LOAD_TEST_TAG}-${runRef}-${branch.code}-${i}`,
               clientCreatedAt: "",
               lines: [
-                { name: "Load Test Item", priceFils: args.amountFils, qty: 1 },
+                { itemId: 0, name: "Load Test Item", priceFils: args.amountFils, qty: 1 },
               ],
             }).then(
               () => "",
@@ -13133,6 +16002,9 @@ export const Actions = {
           .from(schema.billLines)
           .where(inArray(schema.billLines.billId, ids));
         deletedLines = lines.length;
+        await db
+          .delete(schema.billIngredientUsage)
+          .where(inArray(schema.billIngredientUsage.billId, ids));
         await db
           .delete(schema.billLines)
           .where(inArray(schema.billLines.billId, ids));

@@ -88,6 +88,11 @@ const ctx = {
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
+  // Service worker ships as sw.cjs in the artifact build and as
+  // sw.js in this live package; both must serve as JavaScript or
+  // registration/install/offline shell breaks on the live host.
+  ".cjs": "text/javascript; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".png": "image/png",
   ".webp": "image/webp",
@@ -162,11 +167,19 @@ async function serveStatic(urlPath: string, res: any) {
     const data = await readFile(filePath);
     const type = MIME[extname(filePath)] || "application/octet-stream";
     const isHtml = filePath.endsWith("index.html");
+    // Service worker + manifest must never be immutable-cached,
+    // or an installed app keeps an old worker after an update.
+    const isPwaShell =
+      filePath.endsWith("sw.js") ||
+      filePath.endsWith("sw.cjs") ||
+      filePath.endsWith("manifest.webmanifest");
     res.writeHead(200, {
       "content-type": type,
-      "cache-control": isHtml
-        ? "no-store"
-        : "public, max-age=31536000, immutable",
+      "cache-control":
+        isHtml || isPwaShell
+          ? "no-store"
+          : "public, max-age=31536000, immutable",
+      ...(isPwaShell ? { "service-worker-allowed": "/" } : {}),
     });
     res.end(data);
   } catch {

@@ -13,6 +13,32 @@ export const items = sqliteTable("items", {
   priceFils: integer("price_fils").notNull().default(0),
   active: integer("active").notNull().default(1),
   sort: integer("sort").notNull().default(0),
+  // Ingredients (owner order 2026-12-18): written by the manager
+  // in Owner/Manager > Menu only, empty until the manager writes
+  // them — nothing is pre-filled. Management only: never sent to
+  // a branch login (getState leaves this out), never on the
+  // punching screen, Take Payment or any bill/receipt.
+  ingredients: text("ingredients").notNull().default(""),
+});
+
+// Structured recipe per menu item (owner order 2026-12-18):
+// the manager writes each ingredient with the quantity used in
+// ONE item, e.g. Hot V60 -> Coffee 20 g. quantity_milli is the
+// quantity x 1000 so 0.5 kg / 2.5 g stay exact. Management
+// only, like items.ingredients above: branch, Accounts and
+// Store Keeper payloads never carry recipe rows. Nothing is
+// pre-filled — an item has no recipe until the manager saves
+// one. The old free-text items.ingredients stays visible to
+// the manager until structured rows are saved for that item.
+export const itemIngredients = sqliteTable("item_ingredients", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  itemId: integer("item_id").notNull(),
+  name: text("name").notNull(),
+  quantityMilli: integer("quantity_milli").notNull().default(0),
+  unit: text("unit", { enum: ["g", "kg", "ml", "litre", "pcs"] })
+    .notNull()
+    .default("g"),
+  sort: integer("sort").notNull().default(0),
 });
 
 export const bills = sqliteTable("bills", {
@@ -66,9 +92,42 @@ export const bills = sqliteTable("bills", {
 export const billLines = sqliteTable("bill_lines", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   billId: integer("bill_id").notNull(),
+  // Menu item this line was punched from (0 on older bills and
+  // offline entries queued by an older app version, which fall
+  // back to matching the line name). Lets the ingredient-usage
+  // snapshot use the exact item's recipe even when two items
+  // share a name or the line carries Make It Yours choices.
+  itemId: integer("item_id").notNull().default(0),
   name: text("name").notNull(),
   priceFils: integer("price_fils").notNull().default(0),
   qty: integer("qty").notNull().default(1),
+});
+
+// Ingredient usage snapshot (owner order 2026-12-18): when a
+// bill is settled/paid, the server copies each sold item's
+// recipe x quantity sold onto rows here, so editing a recipe
+// later never rewrites history. usage_base_milli is the total
+// in the base unit x 1000 (g for mass, ml for volume, pcs) —
+// a 0.02 kg recipe and a 20 g recipe both land as 20000, so
+// the Ingredient Usage report adds them together and shows
+// 400 g / 1.5 kg. One row per bill + item + ingredient.
+// Running (unpaid) orders have no rows until settled; the
+// report counts rows only while their bill is paid, so void /
+// cancelled never count and a paid refund reverses its share.
+// Management only: never sent to a branch, Accounts or Store
+// Keeper, never on a bill/receipt.
+export const billIngredientUsage = sqliteTable("bill_ingredient_usage", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  billId: integer("bill_id").notNull(),
+  branchCode: text("branch_code").notNull().default(""),
+  itemId: integer("item_id").notNull().default(0),
+  itemName: text("item_name").notNull().default(""),
+  itemQty: integer("item_qty").notNull().default(0),
+  ingredientName: text("ingredient_name").notNull(),
+  baseUnit: text("base_unit", { enum: ["g", "ml", "pcs"] })
+    .notNull()
+    .default("g"),
+  usageBaseMilli: integer("usage_base_milli").notNull().default(0),
 });
 
 export const settings = sqliteTable("settings", {
@@ -143,6 +202,13 @@ export const voidApprovals = sqliteTable("void_approvals", {
   // writes the reason after approval, and on an older Cash Out
   // request the branch has not completed yet.
   managerReason: text("manager_reason").notNull().default(""),
+  // Cancel reason option selected at the branch before the
+  // request is sent (owner order 2026-12-18): one of
+  // "Guest Care", "Guest Request", "Manager Decision", "IR".
+  // Only where manager permission is needed: Void Bill and
+  // Cash Out short/over. Never on Branch Logout or Running
+  // Order Cancel. Empty on older rows.
+  reasonOption: text("reason_option").notNull().default(""),
   status: text("status", {
     enum: ["pending", "approved", "rejected", "done", "cancelled", "expired"],
   })
@@ -175,6 +241,13 @@ export const cashSummaries = sqliteTable("cash_summaries", {
   // saved before that still read back with their reason.
   // Empty on exact Cash Outs (no short/over, no reason).
   managerReason: text("manager_reason").notNull().default(""),
+  // Cancel reason option selected at the branch for a
+  // short/over Cash Out ("Guest Care" / "Guest Request" /
+  // "Manager Decision" / "IR"), copied from the approved
+  // request and written on the Cash Out bill under the
+  // SHORT/OVER line with the Reason / Incident Report.
+  // Empty on exact Cash Outs and older rows.
+  reasonOption: text("reason_option").notNull().default(""),
   // Offline device entry id, same as bills.client_ref: a Cash Out
   // counted offline syncs once, never twice.
   clientRef: text("client_ref").notNull().default(""),
@@ -361,6 +434,15 @@ export const dailyInventorySheets = sqliteTable("daily_inventory_sheets", {
   // Who submitted: "branch", "store" or "manager". Empty on a draft.
   submittedBy: text("submitted_by").notNull().default(""),
   submittedAt: integer("submitted_at", { mode: "timestamp_ms" }),
+  // Branch Edit of a submitted sheet (owner order 2026-12-18):
+  // edited_at = when the branch last saved an edit of the sent
+  // form, edit_count = how many edits were saved. The Store
+  // Keeper / Owner-Manager "Daily Inventory edited" bell
+  // notification is built from these two (one per edit, id
+  // carries edit_count, so no duplicates). Null / 0 = never
+  // edited after sending.
+  editedAt: integer("edited_at", { mode: "timestamp_ms" }),
+  editCount: integer("edit_count").notNull().default(0),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -427,22 +509,11 @@ export const inventoryCatalog = sqliteTable("inventory_catalog", {
     .$defaultFn(() => new Date()),
 });
 
-// Additional Order (owner rule 2026-12-16): after the day's Daily
-// Inventory is sent, the branch worker can still order a missed
-// item (e.g. Nutella forgotten at 4am) — only the needed items
-// with QTY REQUIRED, as many times a day as needed. Each order
-// is its own row with branch, Bahrain date and time, shown to
-// Store Keeper and Owner/Manager with an "Additional Order"
-// label, separate from the inventory form. items is JSON:
-// [{"stockItemId":1,"itemName":"Nutella","unit":"kg","requiredMilli":2000,"requiredText":"2 kg"}]
-// requiredText is the quantity exactly as the worker wrote it
-// with the full ABC + number keyboard (e.g. "2 box"); older
-// orders without it fall back to requiredMilli + unit.
-// Free-written items (owner rule 2026-12-16, later: the worker
-// can write ANY item — tape, stapler, anything, catalog or not):
-// stockItemId 0, itemName exactly as written (quantity may be
-// inside the name, e.g. "tape 1 stapler 1", requiredText empty),
-// unit "pcs". Catalog suggestions keep their stockItemId.
+// Legacy table only (owner order 2026-12-18: Additional Order
+// removed from the whole system). Old rows stay saved but are
+// never shown, counted, reported or notified anywhere; no new
+// row can be created. The branch edits its sent Daily
+// Inventory form instead.
 export const additionalOrders = sqliteTable("additional_orders", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   branchCode: text("branch_code").notNull().default(""),
@@ -623,4 +694,117 @@ export const staffPunches = sqliteTable("staff_punches", {
     .notNull()
     .$defaultFn(() => new Date()),
   clientRef: text("client_ref").notNull().default(""),
+});
+
+// Branch presence (owner order 2026-12-18): the branch device
+// sends a heartbeat while the branch login session is active
+// and internet is available. The server marks a branch
+// offline when heartbeats stop past the threshold (an offline
+// branch cannot message the server itself), and back online
+// when heartbeats resume. One row per branch, so refresh,
+// multiple tabs/devices and reconnect retries never duplicate
+// the Owner/Manager offline / back-online notifications.
+// state "logout" = clean Branch Logout, no offline
+// notification. last_offline_at / last_online_at hold the
+// latest transition times the bell notifications are built
+// from (stable ids, so no duplicates).
+export const branchPresence = sqliteTable("branch_presence", {
+  branchCode: text("branch_code").primaryKey(),
+  state: text("state", { enum: ["online", "offline", "logout"] })
+    .notNull()
+    .default("online"),
+  lastSeenAt: integer("last_seen_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  lastOfflineAt: integer("last_offline_at", { mode: "timestamp_ms" }),
+  lastOnlineAt: integer("last_online_at", { mode: "timestamp_ms" }),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Security system (owner order 2026-12-18): Owner/Manager
+// Settings > Security — login protection (lockout), security
+// events audit log, active sessions with revoke, auto-lock and
+// authenticator-app two-factor authentication, like the top
+// POS/website systems. These four tables are deliberately NOT
+// in the backup table list: restoring a backup never wipes the
+// audit log, never revives a revoked session and never carries
+// the two-factor secret into a backup file. No role can edit
+// or delete a security event — there is no such action; only
+// the Owner/Manager can read them (requireManager server-side,
+// Branch / Accounts / Store Keeper tokens are refused).
+
+// One audit-log row per security event: login success/failure,
+// lockout, logout, password/code/PIN change, Clear
+// Notifications, approval approved/refused, Void Bill, Running
+// Order Cancel, Cash Out short/over (incl. offline review),
+// refund add/status, menu item/category change, two-factor
+// on/off, auto-lock change, session revoke / logout all.
+// detail never carries a password, code or secret.
+export const securityEvents = sqliteTable("security_events", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  kind: text("kind").notNull(),
+  // "manager" | "accounts" | "store" | "branch"
+  role: text("role").notNull().default(""),
+  branchCode: text("branch_code").notNull().default(""),
+  title: text("title").notNull(),
+  detail: text("detail").notNull().default(""),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// One row per real login session (every role). The device
+// holds a random token; only its SHA-256 hash is stored here,
+// so this table alone cannot be used to log in. Sessions
+// expire (Owner/Manager, Accounts, Store Keeper 12 hours;
+// branch 30 days), the manager auto-lock can end an idle
+// Owner/Manager session sooner, and the Owner/Manager can
+// revoke any session / logout all other devices from
+// Settings > Security > Active Sessions. last_active_at is
+// the last real user touch (auto-lock counts from it, never
+// from dashboard polling); last_seen_at is the last server
+// contact of any kind.
+export const authSessions = sqliteTable("auth_sessions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  tokenHash: text("token_hash").notNull(),
+  role: text("role").notNull(),
+  branchCode: text("branch_code").notNull().default(""),
+  device: text("device").notNull().default(""),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  lastSeenAt: integer("last_seen_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  lastActiveAt: integer("last_active_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
+});
+
+// Login protection counters: one row per login identity
+// ("manager", "accounts", "store", "branch:<CODE>"). Repeated
+// wrong passwords lock that login for a time — even the
+// correct password is refused while locked — and a successful
+// login clears the counter.
+export const loginAttempts = sqliteTable("login_attempts", {
+  attemptKey: text("attempt_key").primaryKey(),
+  failures: integer("failures").notNull().default(0),
+  lockedUntil: integer("locked_until", { mode: "timestamp_ms" }),
+  lastFailedAt: integer("last_failed_at", { mode: "timestamp_ms" }),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Security settings key/value (two-factor secret + on/off,
+// pending two-factor setup, auto-lock minutes). Kept out of
+// the settings table so a backup file / Full Data PDF can
+// never carry the two-factor secret.
+export const securityState = sqliteTable("security_state", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
 });

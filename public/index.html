@@ -4,12 +4,46 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     <meta name="color-scheme" content="light dark" />
-    <!-- Empty inline icon: stops the browser fetching /favicon.ico, which
-         lives outside the space's routes and fails auth. -->
-    <link rel="icon" href="data:," />
+    <!-- Installable app (owner order 2026-12-18): installed on the
+         PC / phone it opens full screen with only the software —
+         no browser tabs, no address bar. Manifest, service worker
+         and icons live at the served root (see client/build.mjs). -->
+    <meta name="theme-color" content="#03130b" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Lofty POS" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon.png" />
     <title>Lofty POS</title>
+    <script>
+      // Phone install fix (owner order 2026-12-18): capture the
+      // browser install prompt the moment the page starts, before
+      // the big POS bundle loads — Chrome can offer it very early
+      // on a repeat visit, and a listener registered only inside
+      // the bundle misses it, so Install App did nothing on the
+      // phone. pwa.tsx picks the saved prompt up from here.
+      window.__loftyInstallPrompt = null;
+      window.addEventListener("beforeinstallprompt", function (event) {
+        event.preventDefault();
+        window.__loftyInstallPrompt = event;
+      });
+      window.addEventListener("appinstalled", function () {
+        window.__loftyInstallPrompt = null;
+      });
+      // Some packaging rewrites link hrefs to data-hatch-href and
+      // restores them late; the browser needs the manifest and
+      // apple-touch-icon links live from the start to offer
+      // install / Add to Home Screen, so restore them now.
+      document
+        .querySelectorAll("link[data-hatch-href]:not([href])")
+        .forEach(function (link) {
+          link.setAttribute("href", link.getAttribute("data-hatch-href"));
+        });
+    </script>
     
-  <link rel="stylesheet" crossorigin href="./assets/index-smcjn6nt.css"><script type="module" crossorigin src="./assets/index-dz8z5p0g.js"></script></head>
+  <link rel="stylesheet" crossorigin href="./assets/index-n1tnzrnc.css"><script type="module" crossorigin src="./assets/index-90svm0fy.js"></script></head>
   <body>
     <div
       data-generated-space-root=""
@@ -26,12 +60,11 @@
         if (!("caches" in window)) return;
         var script = document.querySelector('script[src*="assets/"]');
         var style = document.querySelector('link[rel="stylesheet"]');
-        // Bug check 2026-12-17: this bootstrap opened the old
-        // "lofty-pos-shell-v3" cache while the POS now saves
-        // its device copy in "lofty-pos-shell-v4" (and deletes
-        // the old one), so an offline reopen found nothing.
-        // caches.match searches every device cache, so the
-        // saved copy is found whatever its version name is.
+        // The POS saves its device copy in
+        // "lofty-pos-shell-v5" and deletes older shell caches
+        // (offline.ts + service worker), so caches.match here
+        // can only find the current saved copy — never an old
+        // version (bug fix 2026-12-18).
         Promise.resolve().then(function () {
           var cache = caches;
           var jobs = [];
