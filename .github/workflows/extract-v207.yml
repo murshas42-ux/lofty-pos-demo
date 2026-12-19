@@ -1,0 +1,40 @@
+name: Extract Lofty POS v207
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Replace repository contents with v207 package
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f lofty-pos-live-v207.zip
+          rm -rf /tmp/pkg
+          mkdir -p /tmp/pkg
+          unzip -q lofty-pos-live-v207.zip -d /tmp/pkg
+          SRC=/tmp/pkg
+          if [ ! -f "$SRC/package.json" ]; then
+            count=$(find /tmp/pkg -mindepth 1 -maxdepth 1 | wc -l)
+            first=$(find /tmp/pkg -mindepth 1 -maxdepth 1 | head -n 1)
+            if [ "$count" -eq 1 ] && [ -d "$first" ] && [ -f "$first/package.json" ]; then
+              SRC="$first"
+            fi
+          fi
+          echo "Package root: $SRC"
+          ls -la "$SRC"
+          test -f "$SRC/package.json"
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a "$SRC"/. .
+          ls -la
+          echo "Extracted file count:"
+          find . -type f ! -path './.git/*' | wc -l
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Lofty POS v207 - new link"
+          git push
