@@ -1,7 +1,13 @@
 # Lofty POS — free demo link (Render free)
 
-Updated standalone package of artifact `punching-software` v210
-(2026-12-19): Payment Method wali window dukaan walay POS jaisi
+Updated standalone package of artifact `punching-software` v213
+(2026-12-19): login hang fix — har role (Branch,
+Owner/Manager, Accounts, Store Keeper) ka login foran khulta
+hai, "Logging in…" par atakna khatam; server jawab na de to
+15 second mein saaf paighaam aur dobara tap. Poora POS check
+ho chuka hai. Punching screen bilkul fix, ek hi screen, bill
+wala hissa dukaan jaisa patla, code ek click par foran
+khulta hai. Payment Method wali window dukaan walay POS jaisi
 bilkul — window beech mein khulti hai, peeche punching halka
 dikhta hai, phone aur computer dono par. Bayein 3 column mein
 bare dabay, sirf naam, koi icon nahi. Dayein patla hisaab:
@@ -37,8 +43,8 @@ demo logins/codes are replaced or hidden.
 - Demo menu and demo logins seed themselves on a fresh start:
   12 branches, 149 menu items, 71 inventory catalog items
   (seeded lazily on first Daily Inventory / Stock open),
-  bills 0, Cash In ON / Cash Out blocked per branch,
-  Shop Logout Code OFF. Migration 0048 clears all demo/testing
+  bills 0, har branch Cash In ke liye tayyar (Cash Out band),
+  Shop Logout Code OFF. Migration 0052 clears all demo/testing
   data again, so the POS starts bilkul naya zero.
 - Fresh live data does NOT carry over artifact data.
 - Free disk is temporary: demo bills/data reset when the free

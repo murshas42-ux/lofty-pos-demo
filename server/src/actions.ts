@@ -1179,10 +1179,41 @@ const DEFAULT_WORKER_PIN = "123";
 // PINs set from now on store this v2 hash; a PIN stored before
 // keeps its legacy hash and still checks (both are accepted),
 // and setting the PIN again upgrades it.
+// Login hang fix 2026-12-19: one 10,000-round chain is 10,001
+// separate awaited digests. On the small live server that took
+// minutes when several chains ran together (branch login built
+// the PIN hash plus three shift-code hashes), so the login
+// button sat on "Logging in…" and never opened. The chains
+// themselves stay exactly the same (stored hashes and device
+// hashes still match); what changes is that a chain is never
+// rebuilt when its answer is already known: demo/default
+// answers are constants below, and a typed code/PIN answer is
+// remembered in server memory (keyed by a single hash of the
+// code, never the plain code) so repeat checks are instant.
+const iteratedHashCache = new Map<string, Promise<string>>();
+function iteratedHash(
+  cacheKey: string,
+  first: string,
+  code: string,
+): Promise<string> {
+  let cached = iteratedHashCache.get(cacheKey);
+  if (!cached) {
+    if (iteratedHashCache.size >= 128) iteratedHashCache.clear();
+    cached = (async () => {
+      let hash = await sha256(first);
+      for (let i = 0; i < 10000; i++) hash = await sha256(`${hash}:${code}`);
+      return hash;
+    })();
+    iteratedHashCache.set(cacheKey, cached);
+  }
+  return cached;
+}
 async function workerPinHashV2(branchCode: string, pin: string) {
-  let hash = await sha256(`lofty-pos:worker-pin-v2:${branchCode}:${pin}`);
-  for (let i = 0; i < 10000; i++) hash = await sha256(`${hash}:${pin}`);
-  return hash;
+  return iteratedHash(
+    `pin:${branchCode}:${await sha256(pin)}`,
+    `lofty-pos:worker-pin-v2:${branchCode}:${pin}`,
+    pin,
+  );
 }
 
 // The default PIN hash never changes for a branch, so it is
@@ -1194,14 +1225,29 @@ async function workerPinHashV2(branchCode: string, pin: string) {
 // check paid the same cost. A PIN the manager sets is stored,
 // so it never touches this cache; checking a typed PIN still
 // runs the full 10,000 rounds.)
-const defaultPinHashCache = new Map<string, Promise<string>>();
+// Default PIN (123) hash per branch, worked out once and
+// written here (login hang fix 2026-12-19): the first branch
+// login after a server start no longer builds the 10,000-round
+// chain at all. A branch the manager adds later still builds
+// its chain once and keeps it in memory.
+const DEFAULT_PIN_HASHES: Record<string, string> = {
+  ZAL: "9284c8ee1b3fa095bc881b1e54adc800861de49f63dd6db9c24992fd45515397",
+  HOO: "722c59045795c0a558697cea140b4c200c205fdaedf3a4789abcf5a7fee340ab",
+  SHA: "9a2ef2ebf317528ce053acef19f0cb685e6111d098de23229a918afbed48e813",
+  JAN: "e2c714494c636d6f490c05042a6ff7bcd422d569183af911cdcb96f8ab8b5b13",
+  RIF: "151836497ac2a82dbcb82445cd247e37f25cfd1efdf0ab4624fe9f7b9d2827a4",
+  GAL: "e2c439db190c249ba4f9bf721040ad7a7421c1a2e82b96e5eabdd1ee0772fce9",
+  ARD: "263ac02abfe7b11ad4eb6df0ee56a24bd2154e44d3ef1fdeec66fa0a92169078",
+  SAL: "b77c224b1867db854a1c5ee56f3e21e1d1141cf04d2e73bae15ede8173276918",
+  HID: "764bcdf1ae1e107380ad279806a0fbf6c0a25362408c3a69a2cb17ddc434e62d",
+  SLC: "ea423b9bd0a9829f46274651a007c27e302416e054af88daebdb881579081927",
+  HAM: "5de78b2b3b9fbbf155d5329a2532c7b63350655cf19c6cdc52131c74261d0bcd",
+  UNI: "40a3a4835df0a80f3c2941ecc1eb50cef792ba08be1290b9ad31646fa90ee61a",
+};
 function defaultWorkerPinHash(branchCode: string): Promise<string> {
-  let cached = defaultPinHashCache.get(branchCode);
-  if (!cached) {
-    cached = workerPinHashV2(branchCode, DEFAULT_WORKER_PIN);
-    defaultPinHashCache.set(branchCode, cached);
-  }
-  return cached;
+  const known = DEFAULT_PIN_HASHES[branchCode];
+  if (known) return Promise.resolve(known);
+  return workerPinHashV2(branchCode, DEFAULT_WORKER_PIN);
 }
 
 async function workerPinHash(ctx: Ctx, branch: Branch): Promise<string> {
@@ -1276,18 +1322,29 @@ const BRANCH_CODE_VALUE_KEYS: Record<BranchCodeKind, string> = {
 };
 
 async function branchCodeHash(kind: BranchCodeKind, code: string) {
-  let hash = await sha256(`lofty-pos:branch-code-v1:${kind}:${code}`);
-  for (let i = 0; i < 10000; i++) hash = await sha256(`${hash}:${code}`);
-  return hash;
+  return iteratedHash(
+    `code:${kind}:${await sha256(code)}`,
+    `lofty-pos:branch-code-v1:${kind}:${code}`,
+    code,
+  );
 }
-const demoBranchCodeHashCache = new Map<BranchCodeKind, Promise<string>>();
+// Demo code hashes, worked out once and written here (login
+// hang fix 2026-12-19): branch login sends the Morning/Night/
+// Shop Logout hashes to the device, and building those three
+// 10,000-round chains on the first login after a server start
+// is what kept the live login button stuck for minutes.
+const DEMO_BRANCH_CODE_HASHES: Record<BranchCodeKind, string> = {
+  morning:
+    "6a3e3aa1eaae8cb5cd9d337ffb23c3de1087fcc3d079e871efc59ae904806eb5",
+  night:
+    "83ea7e5848313e91261a949e15368064fe00eaabf1aec8e7c4d2e980b1350015",
+  manager:
+    "49763436ebd69605bef18f24925afea3c21145df77d51403bcebfcb85b4802d5",
+  logout:
+    "66a67c4ea9764a4422c0aecadcd943c04f2aff408697de4048f346deb4669436",
+};
 function demoBranchCodeHash(kind: BranchCodeKind): Promise<string> {
-  let cached = demoBranchCodeHashCache.get(kind);
-  if (!cached) {
-    cached = branchCodeHash(kind, BRANCH_CODE_DEMO[kind]);
-    demoBranchCodeHashCache.set(kind, cached);
-  }
-  return cached;
+  return Promise.resolve(DEMO_BRANCH_CODE_HASHES[kind]);
 }
 async function storedBranchCodeHash(
   ctx: Ctx,
@@ -6672,25 +6729,25 @@ export const Actions = {
         if (lockMs > 0) throw new Error(loginLockedMessage(lockMs));
         throw new Error(LOGIN_WRONG);
       }
-      await recordLoginSuccess(ctx, "branch", branch.code);
-      await logSecurityEvent(ctx, {
-        kind: "login_success",
-        role: "branch",
-        branchCode: branch.code,
-        title: `Lofty ${branch.name} Branch login`,
-        detail: args.device.trim(),
-      });
-      return {
-        branch: { ...branch },
-        token: await createAuthSession(
-          ctx,
-          "branch",
-          branch.code,
-          args.device,
-        ),
-        pinHash: await workerPinHash(ctx, branch),
-        shiftCodes: await shiftCodeBundle(ctx),
-      };
+      // Login jawab foran (2026-12-19): the bookkeeping writes
+      // and the token/PIN/shift-code reads run together, never
+      // one after another in a queue.
+      const [, token, pinHash, shiftCodes] = await Promise.all([
+        Promise.all([
+          recordLoginSuccess(ctx, "branch", branch.code),
+          logSecurityEvent(ctx, {
+            kind: "login_success",
+            role: "branch",
+            branchCode: branch.code,
+            title: `Lofty ${branch.name} Branch login`,
+            detail: args.device.trim(),
+          }),
+        ]),
+        createAuthSession(ctx, "branch", branch.code, args.device),
+        workerPinHash(ctx, branch),
+        shiftCodeBundle(ctx),
+      ]);
+      return { branch: { ...branch }, token, pinHash, shiftCodes };
     },
   }),
 
@@ -9083,13 +9140,15 @@ export const Actions = {
           LOGIN_PASSWORD_VALUE_KEYS.manager,
           args.password,
         );
-      await recordLoginSuccess(ctx, "manager");
-      await logSecurityEvent(ctx, {
-        kind: "login_success",
-        role: "manager",
-        title: "Owner / Manager login",
-        detail: args.device.trim(),
-      });
+      await Promise.all([
+        recordLoginSuccess(ctx, "manager"),
+        logSecurityEvent(ctx, {
+          kind: "login_success",
+          role: "manager",
+          title: "Owner / Manager login",
+          detail: args.device.trim(),
+        }),
+      ]);
       return {
         token: await createAuthSession(ctx, "manager", "", args.device),
         twoFactorRequired: false,
@@ -9178,13 +9237,15 @@ export const Actions = {
           LOGIN_PASSWORD_VALUE_KEYS.accounts,
           args.password,
         );
-      await recordLoginSuccess(ctx, "accounts");
-      await logSecurityEvent(ctx, {
-        kind: "login_success",
-        role: "accounts",
-        title: "Accounts login",
-        detail: args.device.trim(),
-      });
+      await Promise.all([
+        recordLoginSuccess(ctx, "accounts"),
+        logSecurityEvent(ctx, {
+          kind: "login_success",
+          role: "accounts",
+          title: "Accounts login",
+          detail: args.device.trim(),
+        }),
+      ]);
       return {
         token: await createAuthSession(ctx, "accounts", "", args.device),
       };
@@ -9441,13 +9502,15 @@ export const Actions = {
           LOGIN_PASSWORD_VALUE_KEYS.store,
           args.password,
         );
-      await recordLoginSuccess(ctx, "store");
-      await logSecurityEvent(ctx, {
-        kind: "login_success",
-        role: "store",
-        title: "Store Keeper login",
-        detail: args.device.trim(),
-      });
+      await Promise.all([
+        recordLoginSuccess(ctx, "store"),
+        logSecurityEvent(ctx, {
+          kind: "login_success",
+          role: "store",
+          title: "Store Keeper login",
+          detail: args.device.trim(),
+        }),
+      ]);
       return {
         token: await createAuthSession(ctx, "store", "", args.device),
       };
@@ -15879,6 +15942,27 @@ export const Actions = {
             : "Enter an amount, e.g. 5.000",
         );
       }
+      // Ghari peeche ho to Cash In band na rahe (bug check
+      // 2026-12-19): shift khula ya band, ye Cash In aur Cash
+      // Out ke waqt ke muqablay se banta hai. Device ki ghari
+      // peeche ho to naya Cash In puranay Cash Out se pehle ka
+      // likha jata tha — Cash In save, receipt bhi, lekin menu
+      // band ka band. Naya Cash In hamesha aakhri Cash Out ke
+      // baad ka likha jayega.
+      let movementAt = clientDate(args.clientCreatedAt);
+      if (args.kind === "in") {
+        const lastOutRows = await db
+          .select({ createdAt: schema.cashSummaries.createdAt })
+          .from(schema.cashSummaries)
+          .where(eq(schema.cashSummaries.branchCode, branch.code))
+          .orderBy(desc(schema.cashSummaries.id))
+          .limit(1);
+        const lastOutAt = lastOutRows[0]?.createdAt;
+        if (lastOutAt && movementAt.getTime() <= lastOutAt.getTime())
+          movementAt = new Date(
+            Math.max(Date.now(), lastOutAt.getTime() + 1000),
+          );
+      }
       const [row] = await db
         .insert(schema.cashMovements)
         .values({
@@ -15888,7 +15972,7 @@ export const Actions = {
           reason: args.reason,
           denominations: counted.length ? JSON.stringify(counted) : "",
           clientRef: args.clientRef,
-          createdAt: clientDate(args.clientCreatedAt),
+          createdAt: movementAt,
         })
         .returning();
       ctx.invalidateQueries();
@@ -16205,6 +16289,25 @@ export const Actions = {
           reasonOption = args.reasonOption;
         }
       }
+      // Ghari peeche ho to Cash Out ke baad shift band hi
+      // rahe (bug check 2026-12-19, Cash In wali hi wajah):
+      // Cash Out hamesha aakhri Cash In ke baad ka likha
+      // jayega, warna menu khula ka khula reh jata tha.
+      let summaryAt = clientDate(args.clientCreatedAt);
+      const lastInRows = await db
+        .select({ createdAt: schema.cashMovements.createdAt })
+        .from(schema.cashMovements)
+        .where(
+          and(
+            eq(schema.cashMovements.branchCode, branch.code),
+            eq(schema.cashMovements.kind, "in"),
+          ),
+        )
+        .orderBy(desc(schema.cashMovements.id))
+        .limit(1);
+      const lastInAt = lastInRows[0]?.createdAt;
+      if (lastInAt && summaryAt.getTime() <= lastInAt.getTime())
+        summaryAt = new Date(Math.max(Date.now(), lastInAt.getTime() + 1000));
       const [row] = await db
         .insert(schema.cashSummaries)
         .values({
@@ -16222,7 +16325,7 @@ export const Actions = {
           managerReason: reason,
           reasonOption,
           clientRef: args.clientRef,
-          createdAt: clientDate(args.clientCreatedAt),
+          createdAt: summaryAt,
         })
         .returning();
       if (!row) throw new Error("Cash Out could not be saved. Try again.");
