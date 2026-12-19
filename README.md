@@ -1,7 +1,8 @@
 # Lofty POS — free demo link (Render free)
 
-Updated standalone package of artifact `punching-software` v215
-(2026-12-19): logo fix + login speed fix.
+Updated standalone package of artifact `punching-software` v216
+(2026-12-19): clear all demo testing — data bilkul naya zero
+(migration 0055). Logo fix + login speed fix v215 se waisay hi.
 
 Logo: live link par logo ki jagah khaali hara gola tha. Wajah:
 package mein Muse ke andar chalne wali one-file page
@@ -34,7 +35,7 @@ upar hai, woh platform ka waqt hai.
 Demo Login pehli screen par chaaron role ka waisa hi
 (Branch, Owner/Manager, Accounts, Store Keeper — Gmail,
 phone, password, Use Demo Login ek click). Data bilkul
-naya zero (migration 0054), menu 149, categories 18,
+naya zero (migration 0055), menu 149, categories 18,
 inventory catalog 71 (lazy seed), Shop Logout Code OFF,
 naam koi change nahi.
 
@@ -58,7 +59,7 @@ demo logins/codes are replaced or hidden.
   12 branches, 149 menu items, 71 inventory catalog items
   (seeded lazily on first Daily Inventory / Stock open),
   bills 0, har branch Cash In ke liye tayyar (Cash Out band),
-  Shop Logout Code OFF. Migration 0054 clears all demo/testing
+  Shop Logout Code OFF. Migration 0055 clears all demo/testing
   data again, so the POS starts bilkul naya zero.
 - Fresh live data does NOT carry over artifact data.
 - Free disk is temporary: demo bills/data reset when the free
