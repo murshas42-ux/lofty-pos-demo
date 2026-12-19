@@ -18,7 +18,7 @@
  * lofty-pos-shell-v5) so an offline reopen can never run an
  * old POS version (bug fix 2026-12-18).
  */
-const CACHE_VERSION = "v4";
+const CACHE_VERSION = "v5";
 const CACHE_NAME = `lofty-pos-pwa-${CACHE_VERSION}`;
 
 self.addEventListener("install", (event) => {
@@ -34,7 +34,8 @@ self.addEventListener("install", (event) => {
             "./assets/icon-512.png",
             "./assets/icon-maskable-512.png",
             "./assets/apple-touch-icon.png",
-            "./assets/lofty-logo-edk52t0w.png",
+            // Logo page ke andar hai (lofty-logo.ts), alag file
+            // nahi — precache ki zaroorat nahi (2026-12-19).
           ].map((url) => cache.add(url)),
         );
       } catch {

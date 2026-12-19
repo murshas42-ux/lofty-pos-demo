@@ -1,1 +1,19 @@
-{"dependencies":{"@hatch/space-sdk":"file:./shim/space-sdk","better-sqlite3":"^12.4.1","drizzle-orm":"0.45.2","tsx":"^4.19.2","zod":"4.4.3"},"devDependencies":{"@types/better-sqlite3":"^7.6.12","@types/node":"^22.10.2"},"engines":{"node":">=20"},"name":"lofty-donut-pos","private":true,"scripts":{"start":"tsx server/main.ts"},"type":"module","version":"1.0.0"}
+{
+  "dependencies": {
+    "better-sqlite3": "^12.4.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.12",
+    "@types/node": "^22.10.2"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "name": "lofty-donut-pos",
+  "private": true,
+  "scripts": {
+    "start": "node server/main.js"
+  },
+  "type": "module",
+  "version": "1.0.0"
+}

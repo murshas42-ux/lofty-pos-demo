@@ -135,7 +135,11 @@ async function handleAction(req: any, res: any) {
     return;
   }
   try {
-    await ready;
+    // Login foran (2026-12-19): login/session/setup jawabon ko
+    // sirf tables tayyar honay ka wait hai, menu seed ka nahi —
+    // seed peeche chalta rehta hai aur main menu usay dekh
+    // leta hai. Baaki har kaam poori tayyari ke baad.
+    await (LOGIN_FIRST_ACTIONS.has(name) ? migrated : ready);
     const args = action.request.parse(body.args ?? {});
     const data = await action.handler(ctx, args);
     const checked = action.response.parse(data);
@@ -159,7 +163,12 @@ async function handleAction(req: any, res: any) {
   }
 }
 
-let indexGzip: Buffer | null = null;
+// Gzip har text file ke liye, ek dafa bana kar yaad rakho
+// (2026-12-19): page ka code ~1.2 MB hai; bina gzip ke phone
+// par pehli dafa khulna hi sust tha. Gzip mein wohi code
+// takreeban chothai reh jata hai.
+const gzipCache = new Map<string, Buffer>();
+const GZIP_EXTS = new Set([".html", ".js", ".cjs", ".css", ".json", ".webmanifest", ".svg"]);
 async function serveStatic(urlPath: string, req: any, res: any) {
   const clean = normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, "");
   let filePath = join(publicDir, clean === "/" ? "index.html" : clean);
@@ -192,18 +201,19 @@ async function serveStatic(urlPath: string, req: any, res: any) {
           : "public, max-age=31536000, immutable",
       ...(isPwaShell ? { "service-worker-allowed": "/" } : {}),
     };
-    // The one-file page is ~1.8 MB; gzip (cached after first
-    // request) makes the first login screen arrive far faster
-    // on a small free server / slow phone internet.
     if (
-      isHtml &&
+      GZIP_EXTS.has(extname(filePath)) &&
       String(req.headers["accept-encoding"] || "").includes("gzip")
     ) {
-      indexGzip ??= gzipSync(data, { level: 6 });
+      let gz = gzipCache.get(filePath);
+      if (!gz) {
+        gz = gzipSync(data, { level: 6 });
+        gzipCache.set(filePath, gz);
+      }
       headers["content-encoding"] = "gzip";
       headers["vary"] = "accept-encoding";
       res.writeHead(200, headers);
-      res.end(req.method === "HEAD" ? undefined : indexGzip);
+      res.end(req.method === "HEAD" ? undefined : gz);
       return;
     }
     res.writeHead(200, headers);
@@ -219,17 +229,35 @@ async function serveStatic(urlPath: string, req: any, res: any) {
 // server migrations + seed khatam honay tak port hi nahi
 // kholta tha — health check aur login screen dono atke rehte
 // thay). Now /healthz and the login page + logo answer at
-// once; action calls wait for the ready promise, so the first
-// login simply takes the few seconds the seed needs instead
-// of failing with "server is taking too long".
-const ready = (async () => {
+// once. Login jawab sirf tables (migrated) ka wait karta hai,
+// menu seed peeche chalta hai — pehla login bhi foran.
+const LOGIN_FIRST_ACTIONS = new Set([
+  "branchLogin",
+  "managerLogin",
+  "accountsLogin",
+  "storeLogin",
+  "branchSession",
+  "managerSession",
+  "accountsSession",
+  "storeSession",
+  "branchLoginStatus",
+  "managerSetupStatus",
+  "accountsSetupStatus",
+  "storeSetupStatus",
+]);
+const bootStartedAt = Date.now();
+const migrated = (async () => {
   await migrate();
+  console.log(`Lofty POS tables ready in ${Date.now() - bootStartedAt}ms`);
+})();
+const ready = (async () => {
+  await migrated;
   try {
     await (Actions as Record<string, any>).seedStarter.handler(ctx, {});
   } catch (err) {
     console.error("seedStarter on boot failed:", err);
   }
-  console.log("Lofty POS data ready");
+  console.log(`Lofty POS data ready in ${Date.now() - bootStartedAt}ms`);
 })();
 
 createServer((req, res) => {

@@ -372,6 +372,20 @@
       "when": 1797663597794,
       "tag": "0052_login_fix_clear_testing_fresh_zero",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "6",
+      "when": 1797665075689,
+      "tag": "0053_fresh_zero_demo_logins_screen_fix",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "6",
+      "when": 1797666491008,
+      "tag": "0054_logo_and_login_fix_clear_testing_fresh_zero",
+      "breakpoints": true
     }
   ]
 }
