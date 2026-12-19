@@ -1,0 +1,32 @@
+name: temp-v213
+on: push
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract v213 and replace repo contents
+        run: |
+          set -e
+          test -f lofty-pos-live-v213.zip
+          mkdir -p /tmp/v213
+          unzip -q lofty-pos-live-v213.zip -d /tmp/v213
+          SRC=/tmp/v213
+          if [ ! -f "$SRC/package.json" ]; then
+            inner=$(find /tmp/v213 -maxdepth 2 -name package.json -print -quit)
+            test -n "$inner"
+            SRC=$(dirname "$inner")
+          fi
+          test -f "$SRC/package.json"
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github ! -name lofty-pos-live-v213.zip -exec rm -rf {} +
+          cp -a "$SRC"/. .
+          rm -f lofty-pos-live-v213.zip
+          rm -rf .github/workflows
+          rmdir .github 2>/dev/null || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Lofty POS v213 - login fixed, full check"
+          git push
