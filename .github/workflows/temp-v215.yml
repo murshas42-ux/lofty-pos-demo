@@ -1,0 +1,39 @@
+name: temp-v215
+on:
+  push:
+    paths:
+      - ".github/workflows/temp-v215.yml"
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Replace repo with v215 package
+        run: |
+          set -euxo pipefail
+          test -f lofty-pos-live-v215.zip
+          rm -rf /tmp/lofty-v215
+          mkdir -p /tmp/lofty-v215
+          unzip -o lofty-pos-live-v215.zip -d /tmp/lofty-v215
+          find /tmp/lofty-v215 -maxdepth 3 -type f | head -100
+          SRC="/tmp/lofty-v215"
+          if [ ! -f "$SRC/package.json" ]; then
+            FOUND="$(find /tmp/lofty-v215 -maxdepth 3 -name package.json | head -1)"
+            test -n "$FOUND"
+            SRC="$(dirname "$FOUND")"
+          fi
+          echo "SRC=$SRC"
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a "$SRC"/. .
+          rm -f lofty-pos-live-v215.zip
+          rm -f .github/workflows/temp-v215.yml
+          rmdir .github/workflows .github 2>/dev/null || true
+          grep -n "v215" README.md || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Lofty POS v215 - logo visible, login fast"
+          git push
