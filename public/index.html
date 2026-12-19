@@ -8,10 +8,23 @@
          PC / phone it opens full screen with only the software —
          no browser tabs, no address bar. Manifest, service worker
          and icons live at the served root (see client/build.mjs). -->
-    <meta name="theme-color" content="#03130b" />
+    <!-- Full screen, no black bars (owner order 2026-12-19: poora
+         POS poori screen par nazar aaye, black nazar na aaye).
+         theme-color white matches the white login / dashboard
+         header, so the phone status bar and browser bar blend
+         into the software instead of showing a black strip.
+         Status bar "default" (white, dark icons): the whole
+         header sits below it clear and readable — the old
+         black-translucent laid a grey blur gradient over the
+         header and the dashboard drawer top on iPhone, and
+         "black" would show the black strip the owner rejected.
+         Note: an iPhone home-screen icon keeps the status-bar
+         style from when it was added, so after a live update
+         the icon may need deleting and adding again once. -->
+    <meta name="theme-color" content="#ffffff" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Lofty POS" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png" />
@@ -43,7 +56,7 @@
         });
     </script>
     
-  <link rel="stylesheet" crossorigin href="./assets/index-ypydesy4.css"><script type="module" crossorigin src="./assets/index-z7rtpm92.js"></script></head>
+  <link rel="stylesheet" crossorigin href="./assets/index-h9g787mj.css"><script type="module" crossorigin src="./assets/index-azkd62q0.js"></script></head>
   <body>
     <div
       data-generated-space-root=""

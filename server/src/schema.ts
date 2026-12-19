@@ -87,6 +87,16 @@ export const bills = sqliteTable("bills", {
   // internet returns; this id stops the same entry saving twice if
   // a sync answer is lost. Empty on bills punched online the old way.
   clientRef: text("client_ref").notNull().default(""),
+  // Sales shift stamped when the bill settles (owner order
+  // 2026-12-19): "morning" = 6:00 am-6:00 pm Bahrain (the
+  // existing DAY SHIFT rule), "night" = 6:00 pm-6:00 am (the
+  // existing NIGHT SHIFT rule). Empty on Running/cancelled
+  // orders and older paid bills; older paid bills are
+  // classified from their settled date/time by the same rule,
+  // never rewritten or deleted.
+  shift: text("shift", { enum: ["", "morning", "night"] })
+    .notNull()
+    .default(""),
 });
 
 export const billLines = sqliteTable("bill_lines", {

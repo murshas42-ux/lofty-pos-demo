@@ -1,5 +1,5 @@
 {
-  "background_color": "#03130b",
+  "background_color": "#f4f7f5",
   "categories": [
     "business",
     "productivity"
@@ -39,5 +39,5 @@
   "scope": "./",
   "short_name": "Lofty POS",
   "start_url": "./",
-  "theme_color": "#03130b"
+  "theme_color": "#ffffff"
 }

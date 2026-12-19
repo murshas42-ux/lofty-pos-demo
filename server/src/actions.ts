@@ -97,6 +97,9 @@ const billSchema = z.object({
   // The manager's written reason when this bill was voided; empty
   // unless the bill is void.
   voidReason: z.string(),
+  // Morning/Night sales shift stamped at settle; older paid
+  // bills are classified by settled time. Empty while Running.
+  shift: z.enum(["", "morning", "night"]),
   lines: z.array(billLineSchema),
 });
 
@@ -202,6 +205,7 @@ function toBill(row: BillRow, lines: LineRow[]): z.infer<typeof billSchema> {
     createdAt: row.createdAt.toISOString(),
     closedAt: row.closedAt ? row.closedAt.toISOString() : null,
     voidReason: row.voidReason,
+    shift: billSalesShift(row),
     lines: lines.map((l) => ({
       name: l.name,
       priceFils: l.priceFils,
@@ -759,6 +763,28 @@ function bahrainDayKey(d: Date): string {
   return new Date(d.getTime() + BH_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+// Morning / Night sales split (owner order 2026-12-19): the
+// SAME boundary the punching Cashier label and Branch Home
+// already use — DAY SHIFT 6:00 am-6:00 pm Bahrain is Morning
+// Shift here, NIGHT SHIFT 6:00 pm-6:00 am is Night Shift.
+// One rule everywhere; Total Sales itself is unchanged, it is
+// only split Morning + Night.
+type SalesShift = "morning" | "night";
+function salesShiftOfDate(d: Date): SalesShift {
+  const hour = new Date(d.getTime() + BH_OFFSET_MS).getUTCHours();
+  return hour >= 6 && hour < 18 ? "morning" : "night";
+}
+function billSalesShift(row: BillRow): "" | SalesShift {
+  if (row.shift === "morning" || row.shift === "night") return row.shift;
+  if (row.status === "paid" || row.status === "void")
+    return salesShiftOfDate(row.closedAt ?? row.createdAt);
+  return "";
+}
+function paidBillSalesShift(row: BillRow): SalesShift {
+  const shift = billSalesShift(row);
+  return shift === "night" ? "night" : "morning";
+}
+
 // Offline entry asal waqt (audit 2026-12-17): a bill / Cash In /
 // Cash Out / inventory punched with no internet syncs later, but
 // it belongs to the day it was actually done — not the sync day.
@@ -875,6 +901,30 @@ async function branchBillsHiddenUntilMs(
 // Out closes the shift; then everything locks again and the next
 // shift starts with a fresh Cash In. Without Cash In, Cash Out also
 // stays band — there is no shift to close.
+// Morning / Night Shift Code hashes for the branch device
+// (owner correction 2026-12-19): the codes apply ONLY in
+// branches — Cash In and every punching option ask for the
+// current Bahrain shift's code. Management sales have no
+// lock and no code; Owner/Manager only changes the codes in
+// Settings > My Account. Hashes (never the codes) travel with
+// branch login/session/shift answers so offline checking works
+// after one online login; demo codes travel only while the
+// demo code is still the real code, for owner checking.
+const shiftCodeBundleSchema = z.object({
+  morningHash: z.string(),
+  nightHash: z.string(),
+  morningDemoCode: z.string(),
+  nightDemoCode: z.string(),
+  // Shop Logout Code (owner order 2026-12-19): ON/OFF state +
+  // code HASH for the branch device, so branch Logout can ask
+  // for the code online and offline. The plain code never
+  // travels to a branch — it shows only in Owner/Manager
+  // My Account. Default OFF: branch Logout direct, no code.
+  shopLogoutEnabled: z.boolean(),
+  shopLogoutHash: z.string(),
+});
+type ShiftCodeBundle = z.infer<typeof shiftCodeBundleSchema>;
+
 const shiftStatusSchema = z.object({
   unlocked: z.boolean(),
   lastCashInAt: z.string().nullable(),
@@ -897,6 +947,7 @@ const shiftStatusSchema = z.object({
   // answer was missed (owner retest 2026-12-17: PIN still stuck
   // on Checking — the hash must reach the device on every path).
   pinHash: z.string(),
+  shiftCodes: shiftCodeBundleSchema,
 });
 type ShiftStatus = z.infer<typeof shiftStatusSchema>;
 
@@ -908,7 +959,7 @@ async function loadShiftStatus(
   // Independent reads go together, never one after another —
   // this runs on every branch screen and for every branch on
   // the Owner/Manager dashboard (smooth fix 2026-12-17).
-  const [lastInRows, lastOutRows, pinHash] = await Promise.all([
+  const [lastInRows, lastOutRows, pinHash, shiftCodes] = await Promise.all([
     db
       .select()
       .from(schema.cashMovements)
@@ -927,6 +978,7 @@ async function loadShiftStatus(
       .orderBy(desc(schema.cashSummaries.id))
       .limit(1),
     workerPinHash(ctx, branch),
+    shiftCodeBundle(ctx),
   ]);
   const lastIn = lastInRows[0];
   const lastOut = lastOutRows[0];
@@ -969,6 +1021,7 @@ async function loadShiftStatus(
     shiftSalesFils,
     shiftBills,
     pinHash,
+    shiftCodes,
   };
 }
 
@@ -1172,6 +1225,285 @@ async function checkWorkerPin(
   if ((await workerPinHashV2(branch.code, pin)) === stored) return true;
   const legacy = await sha256(`lofty-pos:worker-pin:${branch.code}:${pin}`);
   return legacy === stored;
+}
+
+// Branch codes (owner correction 2026-12-19): Morning Shift
+// Code and Night Shift Code apply ONLY in branches — Cash In
+// and every punching option ask for the current Bahrain
+// shift's code (Morning 6:00 am-6:00 pm, Night 6:00 pm-6:00
+// am). Management Morning/Night sales have NO lock and NO
+// code. Owner/Manager changes all three codes only in
+// Settings > My Account > Morning Shift Code / Night Shift
+// Code / Manager Code. Manager Code is the existing manager
+// approval code (demo 2007) — changing it changes the code
+// that approves Void / Running Order Cancel / Cash Out when
+// no separate code is set for that job. Codes are numeric so
+// the branch 1-2-3 pad can enter them; hashes live in
+// security_state (never in a backup file). Demo codes show
+// for owner checking only while they are still the real code.
+type BranchCodeKind = "morning" | "night" | "manager" | "logout";
+const BRANCH_CODE_LABELS: Record<BranchCodeKind, string> = {
+  morning: "Morning Shift Code",
+  night: "Night Shift Code",
+  manager: "Manager Code",
+  logout: "Shop Logout Code",
+};
+const BRANCH_CODE_DEMO: Record<BranchCodeKind, string> = {
+  morning: "123",
+  night: "321",
+  manager: "2007",
+  logout: "456",
+};
+const BRANCH_CODE_KEYS: Record<BranchCodeKind, string> = {
+  morning: "morningShiftCodeHash",
+  night: "nightShiftCodeHash",
+  manager: "managerCodeHash",
+  logout: "shopLogoutCodeHash",
+};
+// Owner order 2026-12-19: the CURRENT code shows in plain text
+// at the top of its own My Account screen ("Current Night
+// Shift Code: 1234") so the manager never has to guess it.
+// The value therefore also lives in security_state next to its
+// hash — but it is returned ONLY to an authenticated
+// Owner/Manager (getManagerAccount / setBranchCode). Branch,
+// Accounts and Store Keeper responses never carry it; branches
+// only ever get hashes for the offline pad check.
+const BRANCH_CODE_VALUE_KEYS: Record<BranchCodeKind, string> = {
+  morning: "morningShiftCodeValue",
+  night: "nightShiftCodeValue",
+  manager: "managerCodeValue",
+  logout: "shopLogoutCodeValue",
+};
+
+async function branchCodeHash(kind: BranchCodeKind, code: string) {
+  let hash = await sha256(`lofty-pos:branch-code-v1:${kind}:${code}`);
+  for (let i = 0; i < 10000; i++) hash = await sha256(`${hash}:${code}`);
+  return hash;
+}
+const demoBranchCodeHashCache = new Map<BranchCodeKind, Promise<string>>();
+function demoBranchCodeHash(kind: BranchCodeKind): Promise<string> {
+  let cached = demoBranchCodeHashCache.get(kind);
+  if (!cached) {
+    cached = branchCodeHash(kind, BRANCH_CODE_DEMO[kind]);
+    demoBranchCodeHashCache.set(kind, cached);
+  }
+  return cached;
+}
+async function storedBranchCodeHash(
+  ctx: Ctx,
+  kind: BranchCodeKind,
+): Promise<string | null> {
+  const value = await securitySetting(ctx, BRANCH_CODE_KEYS[kind]);
+  return value || null;
+}
+async function effectiveBranchCodeHash(
+  ctx: Ctx,
+  kind: BranchCodeKind,
+): Promise<string> {
+  return (await storedBranchCodeHash(ctx, kind)) ?? demoBranchCodeHash(kind);
+}
+async function branchCodeDemoActive(
+  ctx: Ctx,
+  kind: BranchCodeKind,
+): Promise<boolean> {
+  return (await effectiveBranchCodeHash(ctx, kind)) === (await demoBranchCodeHash(kind));
+}
+// The code value itself, for the Owner/Manager My Account
+// screen only (owner order 2026-12-19: "Current code idrr
+// show hona chia taky manger k kia asani rhy", and the
+// follow-up: own code set ho phir bhi show hona chahiye —
+// this POS is still a demo, so the manager always sees which
+// code is running where). Demo active means the demo value;
+// an own code's value is stored beside its hash when it is
+// set. A legacy own code set before values were stored (hash
+// only) is reset to its demo code by ensureCurrentCodeValues
+// below when the manager opens My Account, so the screen
+// always shows a real current code — never "own code set",
+// never "set it once more". Never call this for a Branch /
+// Accounts / Store Keeper response.
+async function currentBranchCodeValue(
+  ctx: Ctx,
+  kind: BranchCodeKind,
+): Promise<string> {
+  if (await branchCodeDemoActive(ctx, kind)) return BRANCH_CODE_DEMO[kind];
+  return securitySetting(ctx, BRANCH_CODE_VALUE_KEYS[kind]);
+}
+// Current values for every other My Account password/code
+// (owner order 2026-12-19: har code/password ki current value
+// manager ko usi ki screen par plain show ho — demo ho ya own
+// set kiya hua). Values live in security_state beside the
+// hashes (never in a backup file) and are returned ONLY to an
+// authenticated Owner/Manager (getManagerAccount and the
+// My Account setters). Branch, Accounts and Store Keeper
+// responses never carry them.
+const CLEAR_NOTIFICATIONS_VALUE_KEY = "clearNotificationsPasswordValue";
+const LOGIN_PASSWORD_VALUE_KEYS = {
+  manager: "managerPasswordValue",
+  accounts: "accountsPasswordValue",
+  store: "storePasswordValue",
+} as const;
+function approvalCodeValueKey(kind: ApprovalKind): string {
+  return `approvalCodeValue:${kind}`;
+}
+async function currentManagerPasswordValue(ctx: Ctx): Promise<string> {
+  if (!(await storedManagerPasswordHash(ctx))) return MANAGER_DEMO_PASSWORD;
+  return securitySetting(ctx, LOGIN_PASSWORD_VALUE_KEYS.manager);
+}
+async function currentAccountsPasswordValue(ctx: Ctx): Promise<string> {
+  if (!(await storedAccountsPasswordHash(ctx)))
+    return ACCOUNTS_DEMO_PASSWORD;
+  return securitySetting(ctx, LOGIN_PASSWORD_VALUE_KEYS.accounts);
+}
+async function currentStorePasswordValue(ctx: Ctx): Promise<string> {
+  if (!(await storedStorePasswordHash(ctx))) return STORE_DEMO_PASSWORD;
+  return securitySetting(ctx, LOGIN_PASSWORD_VALUE_KEYS.store);
+}
+// The password Clear Notifications actually asks for right
+// now: the separate password when one is set, otherwise the
+// manager password (demo until the real login is set).
+async function currentClearNotificationsPasswordValue(
+  ctx: Ctx,
+): Promise<string> {
+  if (await storedClearNotificationsPasswordHash(ctx))
+    return securitySetting(ctx, CLEAR_NOTIFICATIONS_VALUE_KEY);
+  return currentManagerPasswordValue(ctx);
+}
+// The code that approves this job right now: the separate
+// code when one is set, otherwise the Manager Code (the
+// manager password also approves, as before).
+async function currentApprovalCodeValue(
+  ctx: Ctx,
+  kind: ApprovalKind,
+): Promise<string> {
+  if (await storedApprovalCodeHash(ctx, kind))
+    return securitySetting(ctx, approvalCodeValueKey(kind));
+  return currentBranchCodeValue(ctx, "manager");
+}
+// Legacy hash-only codes (owner order 2026-12-19): a code set
+// before current values were stored cannot show on the
+// manager's screen, and the manager must never be told to
+// set it once more just to see it. When the authenticated
+// Owner/Manager opens My Account, any such legacy Morning /
+// Night / Manager code is reset to its demo code (123 / 321 /
+// 2007) so the demo code is the real current code and shows
+// plain; a legacy separate approval code / Clear
+// Notifications password is removed so the Manager Code /
+// manager password fallback is the real current value and
+// shows plain. Every reset is written to Security Events.
+// Returns the labels that were reset on this call.
+async function ensureCurrentCodeValues(ctx: Ctx): Promise<string[]> {
+  const reset: string[] = [];
+  for (const kind of ["morning", "night", "manager", "logout"] as const) {
+    const hash = await storedBranchCodeHash(ctx, kind);
+    if (!hash) {
+      // Demo code running: drop any stray stored value.
+      if (await securitySetting(ctx, BRANCH_CODE_VALUE_KEYS[kind]))
+        await saveSecuritySetting(ctx, BRANCH_CODE_VALUE_KEYS[kind], "");
+      continue;
+    }
+    if (await branchCodeDemoActive(ctx, kind)) continue;
+    if (await securitySetting(ctx, BRANCH_CODE_VALUE_KEYS[kind])) continue;
+    await saveSecuritySetting(ctx, BRANCH_CODE_KEYS[kind], "");
+    await saveSecuritySetting(ctx, BRANCH_CODE_VALUE_KEYS[kind], "");
+    reset.push(BRANCH_CODE_LABELS[kind]);
+    await logSecurityEvent(ctx, {
+      kind: "code_changed",
+      role: "manager",
+      title: `${BRANCH_CODE_LABELS[kind]} reset to demo code`,
+      detail: `This code was set before its current value could show in My Account, so it was reset to the demo code ${BRANCH_CODE_DEMO[kind]}. Current ${BRANCH_CODE_LABELS[kind]}: ${BRANCH_CODE_DEMO[kind]}.`,
+    });
+  }
+  for (const kind of ["void", "cancel", "cashout"] as const) {
+    const hash = await storedApprovalCodeHash(ctx, kind);
+    if (!hash) {
+      if (await securitySetting(ctx, approvalCodeValueKey(kind)))
+        await saveSecuritySetting(ctx, approvalCodeValueKey(kind), "");
+      continue;
+    }
+    if (await securitySetting(ctx, approvalCodeValueKey(kind))) continue;
+    await saveSetting(ctx, `managerCode:${kind}`, "");
+    await saveSecuritySetting(ctx, approvalCodeValueKey(kind), "");
+    reset.push(`${APPROVAL_KIND_LABELS[kind]} Code`);
+    await logSecurityEvent(ctx, {
+      kind: "code_changed",
+      role: "manager",
+      title: `${APPROVAL_KIND_LABELS[kind]} code reset`,
+      detail:
+        "This separate code was set before its current value could show in My Account, so it was removed. The Manager Code / manager password approves this job again and shows as the current code.",
+    });
+  }
+  if (
+    (await storedClearNotificationsPasswordHash(ctx)) &&
+    !(await securitySetting(ctx, CLEAR_NOTIFICATIONS_VALUE_KEY))
+  ) {
+    await saveSetting(ctx, "clearNotificationsPassword", "");
+    await saveSecuritySetting(ctx, CLEAR_NOTIFICATIONS_VALUE_KEY, "");
+    reset.push("Clear Notifications Password");
+    await logSecurityEvent(ctx, {
+      kind: "password_changed",
+      role: "manager",
+      title: "Clear Notifications password reset",
+      detail:
+        "This password was set before its current value could show in My Account, so it was removed. Clear Notifications asks for the manager password again and that password shows as the current password.",
+    });
+  }
+  if (reset.length) ctx.invalidateQueries();
+  return reset;
+}
+async function checkBranchCode(
+  ctx: Ctx,
+  kind: BranchCodeKind,
+  code: string,
+): Promise<boolean> {
+  if (!code) return false;
+  return (await branchCodeHash(kind, code)) === (await effectiveBranchCodeHash(ctx, kind));
+}
+async function checkManagerCode(ctx: Ctx, code: string): Promise<boolean> {
+  return checkBranchCode(ctx, "manager", code);
+}
+// The shift whose code a branch entry must carry: the entry's
+// own Bahrain time (an offline Cash In syncing after the shift
+// changed still carries the code of the shift it was done in).
+function shiftCodeKindAt(at: Date): SalesShift {
+  return salesShiftOfDate(at);
+}
+async function checkShiftCodeAt(
+  ctx: Ctx,
+  code: string,
+  at: Date,
+): Promise<boolean> {
+  return checkBranchCode(ctx, shiftCodeKindAt(at), code);
+}
+// Shop Logout Code ON/OFF (owner order 2026-12-19): the
+// switch lives in Owner/Manager My Account > Shop Logout
+// Code. Default OFF — branch Logout direct with no code,
+// exactly as before. ON: branch Logout asks for the Shop
+// Logout Code first (server check online, cached hash
+// offline). Only Shop/Branch logout; Owner/Manager, Accounts
+// and Store Keeper logout never ask for it.
+async function shopLogoutCodeEnabled(ctx: Ctx): Promise<boolean> {
+  return (await securitySetting(ctx, "shopLogoutCodeEnabled")) === "1";
+}
+async function shiftCodeBundle(ctx: Ctx): Promise<ShiftCodeBundle> {
+  const [morningHash, nightHash, shopLogoutHash, shopLogoutEnabled] =
+    await Promise.all([
+      effectiveBranchCodeHash(ctx, "morning"),
+      effectiveBranchCodeHash(ctx, "night"),
+      effectiveBranchCodeHash(ctx, "logout"),
+      shopLogoutCodeEnabled(ctx),
+    ]);
+  // Hashes only (owner order 2026-12-19): the current code —
+  // demo or own-set — is never sent plain to a branch; the
+  // branch only enters the code. Current values show only in
+  // Owner/Manager My Account.
+  return {
+    morningHash,
+    nightHash,
+    morningDemoCode: "",
+    nightDemoCode: "",
+    shopLogoutEnabled,
+    shopLogoutHash,
+  };
 }
 
 // Manager system is separate: the Owner/Manager dashboard sits
@@ -3201,7 +3533,7 @@ async function saveInventorySheet(
 // section) lets the manager choose a separate code for each
 // approval — Void Bill, Running Order Cancel and Cash Out
 // short/over each get their own code, chosen by the manager.
-// (Branch Logout has no code: the worker logs out direct.)
+// (Shop Logout Code default OFF: worker logs out direct; manager ON kare to branch Logout code maangta hai — My Account > Shop Logout Code.)
 // A
 // chosen code is stored hashed (settings key managerCode:<kind>)
 // and from then on it is the code that approves that action in
@@ -3320,7 +3652,7 @@ async function checkApprovalCode(
     const given = await sha256(`lofty-pos:manager-code:${kind}:${code}`);
     return given === stored;
   }
-  return code === "2007" || (await checkManagerPassword(ctx, code));
+  return (await checkManagerCode(ctx, code)) || (await checkManagerPassword(ctx, code));
 }
 
 // Approval-code attempt limit (bug fix 2026-12-18): wrong
@@ -3421,6 +3753,12 @@ async function clearApprovalFailures(
       ),
     );
 }
+
+// Management Morning/Night sales have NO lock and NO code
+// (owner correction 2026-12-19): the old Night Shift sales
+// password / Unlock Night Shift system is removed whole.
+// Morning and Night codes apply only in branches (Cash In /
+// punching); Owner/Manager only changes them in My Account.
 
 // Direct-code check with the attempt limit, for the paths
 // where a code is given straight to void / cancel / Cash Out
@@ -4844,6 +5182,7 @@ async function ensurePeriodBackups(
     }
   }
   if (!daily) throw new Error("Backup could not be made. Try again.");
+  await saveSetting(ctx, "lastBackupAt", backup.createdAt.toISOString());
   return { daily: dailyBackupInfo(daily), periods, made: needs.length > 0 };
 }
 
@@ -5775,13 +6114,12 @@ async function buildNotifications(
     }
   }
 
-  const rank = (p: ManagerNotificationRow["priority"]) =>
-    p === "urgent" ? 0 : p === "warning" ? 1 : 2;
-  list.sort(
-    (a, b) =>
-      rank(a.priority) - rank(b.priority) ||
-      b.createdAt.localeCompare(a.createdAt),
-  );
+  // Newest first, always (owner order 2026-12-19: naya
+  // notification sab se top, purana sab se last) — pure time
+  // order, descending, for Manager, Accounts and Store Keeper
+  // alike; priority only colours the card and rings the bell,
+  // it never moves an older notification above a newer one.
+  list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return list.slice(0, 80);
 }
 
@@ -5867,6 +6205,7 @@ async function punchBill(ctx: Ctx, branch: Branch, args: PunchBillArgs) {
         note: args.note,
         status: "paid",
         clientRef: args.clientRef,
+        shift: salesShiftOfDate(punchedAt),
         createdAt: punchedAt,
         closedAt: punchedAt,
       })
@@ -6285,6 +6624,7 @@ export const Actions = {
       branch: branchSchema,
       token: z.string(),
       pinHash: z.string(),
+      shiftCodes: shiftCodeBundleSchema,
     }),
     async handler(ctx, args) {
       const branch = await findBranch(ctx, args.branchCode);
@@ -6349,6 +6689,7 @@ export const Actions = {
           args.device,
         ),
         pinHash: await workerPinHash(ctx, branch),
+        shiftCodes: await shiftCodeBundle(ctx),
       };
     },
   }),
@@ -6370,14 +6711,19 @@ export const Actions = {
 
   branchSession: defineAction({
     description:
-      "Checks a saved branch session token and returns the logged-in branch, plus the worker PIN hash so the device PIN check stays current for offline Cash In/punching.",
+      "Checks a saved branch session token and returns the logged-in branch, plus the worker PIN hash and Morning/Night Shift Code hashes so the device checks stay current for offline Daily Inventory, Cash In and punching.",
     request: z.object({ ...branchAuth }),
-    response: z.object({ branch: branchSchema, pinHash: z.string() }),
+    response: z.object({
+      branch: branchSchema,
+      pinHash: z.string(),
+      shiftCodes: shiftCodeBundleSchema,
+    }),
     async handler(ctx, args) {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
       return {
         branch: { ...branch },
         pinHash: await workerPinHash(ctx, branch),
+        shiftCodes: await shiftCodeBundle(ctx),
       };
     },
   }),
@@ -6966,6 +7312,12 @@ export const Actions = {
       // Request / Manager Decision / IR. Required for a
       // paid bill; Running Order Cancel does not use it.
       reasonOption: reasonOptionField,
+      // Sheet khulte hi sirf ye dekhna hai ke is bill ki koi
+      // live (pending/approved) request pehle se hai ya nahi —
+      // manager approve kar chuka ho aur branch dobara login
+      // kare to sheet "Request not sent yet" na bole (audit
+      // 2026-12-19). checkOnly kabhi nayi request nahi banata.
+      checkOnly: z.boolean().default(false),
     }),
     response: z.object({
       id: z.number(),
@@ -7014,6 +7366,7 @@ export const Actions = {
       // Void Bill par reason option select kiye baghair request
       // manager ko nahi jati (owner order 2026-12-18).
       if (
+        !args.checkOnly &&
         bill.status === "paid" &&
         !isApprovalReasonOption(args.reasonOption)
       ) {
@@ -7066,6 +7419,15 @@ export const Actions = {
             bill.status === "paid"
               ? args.reasonOption || live.reasonOption
               : live.reasonOption,
+        };
+      }
+      if (args.checkOnly) {
+        return {
+          id: 0,
+          status: "none",
+          dotCount: 0,
+          billId: bill.id,
+          reasonOption: "",
         };
       }
       const inserted = await db
@@ -7791,6 +8153,11 @@ export const Actions = {
       ),
       todaySalesFils: z.number(),
       todayBills: z.number(),
+      // Branch Home order split (owner order 2026-12-19):
+      // Morning/Night paid order counts only — no sales
+      // amount ever goes to Branch Home with these.
+      todayMorningOrders: z.number(),
+      todayNightOrders: z.number(),
       todayVatFils: z.number(),
       yesterdaySalesFils: z.number(),
       yesterdayBills: z.number(),
@@ -7822,6 +8189,8 @@ export const Actions = {
       shiftPending: z.boolean(),
       shiftSalesFils: z.number(),
       shiftBills: z.number(),
+      shiftMorningOrders: z.number(),
+      shiftNightOrders: z.number(),
       shiftFrom: z.string().nullable(),
     }),
     async handler(ctx, args) {
@@ -7908,6 +8277,25 @@ export const Actions = {
         }
       }
       const shift = await loadShiftStatus(ctx, branch);
+      const countShift = (list: BillRow[], which: SalesShift) =>
+        list.filter((r) => paidBillSalesShift(r) === which).length;
+      // Open-shift segment = paid bills since the last Cash
+      // Out (the same segment shiftBills counts), so Branch
+      // Home Morning + Night orders always add up to the
+      // Shift Bills count it already shows.
+      let shiftSegment = today;
+      if (shift.shiftPending) {
+        const lastOutRows = await db
+          .select()
+          .from(schema.cashSummaries)
+          .where(eq(schema.cashSummaries.branchCode, branch.code))
+          .orderBy(desc(schema.cashSummaries.id))
+          .limit(1);
+        const sinceMs = lastOutRows[0]?.createdAt.getTime() ?? 0;
+        shiftSegment = paid.filter(
+          (r) => (r.closedAt ?? r.createdAt).getTime() > sinceMs,
+        );
+      }
 
       return {
         period: args.period,
@@ -7924,6 +8312,8 @@ export const Actions = {
         daily,
         todaySalesFils,
         todayBills: today.length,
+        todayMorningOrders: countShift(today, "morning"),
+        todayNightOrders: countShift(today, "night"),
         todayVatFils: today.reduce((s, r) => s + r.vatFils, 0),
         yesterdaySalesFils: yesterday.reduce(
           (s, r) => s + r.totalFils,
@@ -7942,6 +8332,8 @@ export const Actions = {
         shiftPending: shift.shiftPending,
         shiftSalesFils: shift.shiftSalesFils,
         shiftBills: shift.shiftBills,
+        shiftMorningOrders: countShift(shiftSegment, "morning"),
+        shiftNightOrders: countShift(shiftSegment, "night"),
         shiftFrom: shift.shiftPending ? shift.lastCashInAt : null,
       };
     },
@@ -8155,6 +8547,7 @@ export const Actions = {
         args.splits,
         order.totalFils,
       );
+      const settledAt = clientDate(args.clientCreatedAt);
       await db
         .update(schema.bills)
         .set({
@@ -8169,7 +8562,8 @@ export const Actions = {
           // branch can never share a bill number.
           billNo: sql`(SELECT COALESCE(MAX(bill_no), ${branch.billBase - 1}) + 1 FROM bills WHERE branch_code = ${branch.code} AND bill_no >= ${branch.billBase} AND bill_no < ${branch.billBase + 100000})`,
           clientRef: args.clientRef || order.clientRef,
-          closedAt: clientDate(args.clientCreatedAt),
+          shift: salesShiftOfDate(settledAt),
+          closedAt: settledAt,
         })
         .where(eq(schema.bills.id, order.id));
       // Settled now: ingredient usage snapshots here, never
@@ -8422,7 +8816,7 @@ export const Actions = {
 
   verifyWorkerPin: defineAction({
     description:
-      "Checks the worker PIN for the logged-in branch (for now 123; only the manager changes it, in the Manager dashboard Worker PIN section); clicking Cash In and every punching option asks for it first, and only the correct PIN opens the option.",
+      "Checks the worker PIN for the logged-in branch (for now 123; only the manager changes it, in the Manager dashboard Worker PIN section); clicking Daily Inventory asks for it first, and only the correct PIN opens it. Cash In and punching ask for the Morning/Night Shift Code instead (verifyBranchShiftCode).",
     request: z.object({
       ...branchAuth,
       pin: z.string().trim().min(1, "Enter the worker PIN").max(12),
@@ -8435,6 +8829,70 @@ export const Actions = {
         // Current PIN hash for the device check, so a manager PIN
         // change reaches this device and offline checking follows.
         pinHash: await workerPinHash(ctx, branch),
+      };
+    },
+  }),
+
+  verifyBranchShiftCode: defineAction({
+    description:
+      "Checks the Morning Shift Code or Night Shift Code for the logged-in branch, whichever Bahrain shift is running now (Morning 6:00 am-6:00 pm, Night 6:00 pm-6:00 am). Clicking Cash In and every punching option (Sit & Eat, Pickup Order, Car Pickup, Home Delivery, Advance Order, Punch) asks for it first; only the current shift's correct code opens the option — the other shift's code is refused. Owner/Manager changes the codes in Settings > My Account; management sales never ask for a code.",
+    request: z.object({
+      ...branchAuth,
+      code: z.string().trim().min(1, "Enter the shift code").max(12),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      shift: z.enum(["morning", "night"]),
+      shiftCodes: shiftCodeBundleSchema,
+    }),
+    async handler(ctx, args) {
+      await requireBranch(ctx, args.branchCode, args.token);
+      const shift = shiftCodeKindAt(new Date());
+      return {
+        ok: await checkBranchCode(ctx, shift, args.code),
+        shift,
+        // Current hashes for the device check, so a code change
+        // in My Account reaches this branch on the next online
+        // check and offline checking follows the new code.
+        shiftCodes: await shiftCodeBundle(ctx),
+      };
+    },
+  }),
+
+  getBranchLogoutSetting: defineAction({
+    description:
+      "Fresh Shop Logout Code ON/OFF state for the logged-in branch, checked on every Logout press so a manager switch change in My Account applies at once. Returns the code hash bundle for the offline check — never the plain code.",
+    request: z.object({ ...branchAuth }),
+    response: z.object({
+      enabled: z.boolean(),
+      shiftCodes: shiftCodeBundleSchema,
+    }),
+    async handler(ctx, args) {
+      await requireBranch(ctx, args.branchCode, args.token);
+      const shiftCodes = await shiftCodeBundle(ctx);
+      return { enabled: shiftCodes.shopLogoutEnabled, shiftCodes };
+    },
+  }),
+
+  verifyShopLogoutCode: defineAction({
+    description:
+      "Checks the Shop Logout Code for the logged-in branch when the manager turned it ON in My Account > Shop Logout Code: only the correct code lets branch Logout happen, a wrong code keeps the branch logged in. When the switch is OFF no code is needed and ok is true. Returns the hash bundle for the offline check — never the plain code.",
+    request: z.object({
+      ...branchAuth,
+      code: z.string().trim().min(1, "Enter the Shop Logout Code").max(12),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      enabled: z.boolean(),
+      shiftCodes: shiftCodeBundleSchema,
+    }),
+    async handler(ctx, args) {
+      await requireBranch(ctx, args.branchCode, args.token);
+      const enabled = await shopLogoutCodeEnabled(ctx);
+      return {
+        ok: !enabled || (await checkBranchCode(ctx, "logout", args.code)),
+        enabled,
+        shiftCodes: await shiftCodeBundle(ctx),
       };
     },
   }),
@@ -8530,6 +8988,11 @@ export const Actions = {
       await db
         .insert(schema.settings)
         .values({ key: "managerPassword", value });
+      await saveSecuritySetting(
+        ctx,
+        LOGIN_PASSWORD_VALUE_KEYS.manager,
+        args.password,
+      );
       await revokeSessions(ctx, { role: "manager" });
       await logSecurityEvent(ctx, {
         kind: "password_changed",
@@ -8614,6 +9077,12 @@ export const Actions = {
           );
         }
       }
+      if (stored)
+        await saveSecuritySetting(
+          ctx,
+          LOGIN_PASSWORD_VALUE_KEYS.manager,
+          args.password,
+        );
       await recordLoginSuccess(ctx, "manager");
       await logSecurityEvent(ctx, {
         kind: "login_success",
@@ -8703,6 +9172,12 @@ export const Actions = {
         if (lockMs > 0) throw new Error(loginLockedMessage(lockMs));
         throw new Error(LOGIN_WRONG);
       }
+      if (stored)
+        await saveSecuritySetting(
+          ctx,
+          LOGIN_PASSWORD_VALUE_KEYS.accounts,
+          args.password,
+        );
       await recordLoginSuccess(ctx, "accounts");
       await logSecurityEvent(ctx, {
         kind: "login_success",
@@ -8873,6 +9348,12 @@ export const Actions = {
       }
       if (args.newPassword)
         requireStrongPassword(args.newPassword, "Accounts password");
+      if (await storedManagerPasswordHash(ctx))
+        await saveSecuritySetting(
+          ctx,
+          LOGIN_PASSWORD_VALUE_KEYS.manager,
+          args.currentManagerPassword,
+        );
       await saveSetting(ctx, "accountsEmail", identity.email);
       await saveSetting(ctx, "accountsPhone", identity.phone);
       if (args.newPassword) {
@@ -8880,6 +9361,11 @@ export const Actions = {
           `lofty-pos:accounts-password:${args.newPassword}`,
         );
         await saveSetting(ctx, "accountsPassword", value);
+        await saveSecuritySetting(
+          ctx,
+          LOGIN_PASSWORD_VALUE_KEYS.accounts,
+          args.newPassword,
+        );
         await revokeSessions(ctx, { role: "accounts" });
       }
       await logSecurityEvent(ctx, {
@@ -8949,6 +9435,12 @@ export const Actions = {
         if (lockMs > 0) throw new Error(loginLockedMessage(lockMs));
         throw new Error(LOGIN_WRONG);
       }
+      if (stored)
+        await saveSecuritySetting(
+          ctx,
+          LOGIN_PASSWORD_VALUE_KEYS.store,
+          args.password,
+        );
       await recordLoginSuccess(ctx, "store");
       await logSecurityEvent(ctx, {
         kind: "login_success",
@@ -9003,6 +9495,12 @@ export const Actions = {
       }
       if (args.newPassword)
         requireStrongPassword(args.newPassword, "Store Keeper password");
+      if (await storedManagerPasswordHash(ctx))
+        await saveSecuritySetting(
+          ctx,
+          LOGIN_PASSWORD_VALUE_KEYS.manager,
+          args.currentManagerPassword,
+        );
       await saveSetting(ctx, "storeEmail", identity.email);
       await saveSetting(ctx, "storePhone", identity.phone);
       if (args.newPassword) {
@@ -9010,6 +9508,11 @@ export const Actions = {
           `lofty-pos:store-password:${args.newPassword}`,
         );
         await saveSetting(ctx, "storePassword", value);
+        await saveSecuritySetting(
+          ctx,
+          LOGIN_PASSWORD_VALUE_KEYS.store,
+          args.newPassword,
+        );
         await revokeSessions(ctx, { role: "store" });
       }
       await logSecurityEvent(ctx, {
@@ -9576,6 +10079,269 @@ export const Actions = {
         generatedAt: new Date().toISOString(),
         rows,
       };
+    },
+  }),
+
+  // Shift-wise sales (owner order 2026-12-19, corrected same
+  // day): inside the Sales option only — Owner/Manager Sales
+  // Report and Accounts Overview share this one report. Total
+  // Sales is the existing paid-bill total, unchanged; it is
+  // only split Morning Shift (6:00 am-6:00 pm Bahrain) + Night
+  // Shift (6:00 pm-6:00 am), so Morning + Night always equals
+  // Total in amount and orders, all branches together and
+  // branch by branch. Management sales have NO lock and NO
+  // code — Total, Morning and Night figures and every bill
+  // detail return straight away for Owner/Manager and
+  // Accounts. The Morning/Night codes apply only in branches.
+  // Paid bills only; void/cancelled/refunded/unpaid keep
+  // existing rules.
+  getShiftSalesReport: defineAction({
+    description:
+      "Morning Shift / Night Shift sales split for Owner/Manager Sales Report and Accounts Overview: Total Sales (existing paid total, unchanged), Morning Shift sales + orders (6:00 am-6:00 pm Bahrain) and Night Shift sales + orders (6:00 pm-6:00 am), all branches together and every branch apart, with the full paid-bill details for print/download. No lock and no code in management — Morning and Night show straight away. Branch and Store Keeper logins cannot open it.",
+    request: z.object({
+      ...managerAuth,
+      period: dashboardPeriodSchema.default("today"),
+    }),
+    response: z.object({
+      generatedAt: z.string(),
+      period: dashboardPeriodSchema,
+      fromDay: z.string(),
+      toDay: z.string(),
+      total: z.object({
+        salesFils: z.number(),
+        orders: z.number(),
+        vatFils: z.number(),
+      }),
+      morning: z.object({
+        salesFils: z.number(),
+        orders: z.number(),
+        vatFils: z.number(),
+      }),
+      night: z.object({
+        salesFils: z.number(),
+        orders: z.number(),
+        vatFils: z.number(),
+      }),
+      branches: z.array(
+        z.object({
+          code: z.string(),
+          name: z.string(),
+          totalSalesFils: z.number(),
+          totalOrders: z.number(),
+          totalVatFils: z.number(),
+          morningSalesFils: z.number(),
+          morningOrders: z.number(),
+          morningVatFils: z.number(),
+          nightSalesFils: z.number(),
+          nightOrders: z.number(),
+          nightVatFils: z.number(),
+        }),
+      ),
+      bills: z.array(
+        z.object({ ...billSchema.shape, branchName: z.string() }),
+      ),
+    }),
+    async handler(ctx, args) {
+      await requireFinance(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const { fromDay, toDay } = periodRange(args.period);
+      const branches = await loadBranches(ctx);
+      const paid = (await db.select().from(schema.bills))
+        .filter((r) => {
+          if (r.status !== "paid") return false;
+          const key = bahrainDayKey(r.closedAt ?? r.createdAt);
+          return key >= fromDay && key <= toDay;
+        })
+        .sort(
+          (a, b) =>
+            (b.closedAt ?? b.createdAt).getTime() -
+            (a.closedAt ?? a.createdAt).getTime(),
+        );
+      const morningBills = paid.filter(
+        (r) => paidBillSalesShift(r) === "morning",
+      );
+      const nightBills = paid.filter(
+        (r) => paidBillSalesShift(r) === "night",
+      );
+      const totalsOf = (list: BillRow[]) => ({
+        salesFils: list.reduce((sum, r) => sum + r.totalFils, 0),
+        orders: list.length,
+        vatFils: list.reduce((sum, r) => sum + r.vatFils, 0),
+      });
+      const lines = paid.length
+        ? await db
+            .select()
+            .from(schema.billLines)
+            .where(
+              inArray(
+                schema.billLines.billId,
+                paid.map((r) => r.id),
+              ),
+            )
+        : [];
+      const byBill = new Map<number, LineRow[]>();
+      for (const line of lines) {
+        const list = byBill.get(line.billId) ?? [];
+        list.push(line);
+        byBill.set(line.billId, list);
+      }
+      return {
+        generatedAt: new Date().toISOString(),
+        period: args.period,
+        fromDay,
+        toDay,
+        total: totalsOf(paid),
+        morning: totalsOf(morningBills),
+        night: totalsOf(nightBills),
+        branches: branches.map((branch) => {
+          const mine = paid.filter((r) => r.branchCode === branch.code);
+          const mineMorning = mine.filter(
+            (r) => paidBillSalesShift(r) === "morning",
+          );
+          const mineNight = mine.filter(
+            (r) => paidBillSalesShift(r) === "night",
+          );
+          const t = totalsOf(mine);
+          const m = totalsOf(mineMorning);
+          const n = totalsOf(mineNight);
+          return {
+            code: branch.code,
+            name: branch.name,
+            totalSalesFils: t.salesFils,
+            totalOrders: t.orders,
+            totalVatFils: t.vatFils,
+            morningSalesFils: m.salesFils,
+            morningOrders: m.orders,
+            morningVatFils: m.vatFils,
+            nightSalesFils: n.salesFils,
+            nightOrders: n.orders,
+            nightVatFils: n.vatFils,
+          };
+        }),
+        bills: paid.map((r) => ({
+          ...toBill(r, byBill.get(r.id) ?? []),
+          branchName: branchNameOf(r.branchCode, branches),
+        })),
+      };
+    },
+  }),
+
+  setBranchCode: defineAction({
+    description:
+      "Owner/Manager Settings > My Account only — Morning Shift Code, Night Shift Code and Manager Code settings (the password/code section only, never inside Sales Report or Accounts): change one numeric code with its current code, or reset it back to the demo code for checking. Morning/Night codes then apply in branches at Cash In and punching; Manager Code is the existing manager approval code. The current code always shows plain on its My Account screen for the manager (demo or own-set alike, owner order 2026-12-19). Accounts, Branch and Store Keeper cannot change any code and never receive the current values.",
+    request: z.object({
+      ...managerAuth,
+      kind: z.enum(["morning", "night", "manager", "logout"]),
+      currentCode: z
+        .string()
+        .trim()
+        .min(1, "Enter the current code")
+        .max(12),
+      newCode: z.string().trim().max(12).default(""),
+      resetDemo: z.boolean().default(false),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      kind: z.enum(["morning", "night", "manager", "logout"]),
+      demoActive: z.boolean(),
+      currentCode: z.string(),
+    }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      const label = BRANCH_CODE_LABELS[args.kind];
+      if (!(await checkBranchCode(ctx, args.kind, args.currentCode))) {
+        throw new Error(
+          `Current ${label} is wrong. The ${label} was not changed.`,
+        );
+      }
+      if (args.resetDemo) {
+        // Resetting one code must not make it equal to another
+        // code that was changed to this demo value meanwhile.
+        for (const other of ["morning", "night", "manager", "logout"] as const) {
+          if (other === args.kind) continue;
+          if (
+            await checkBranchCode(ctx, other, BRANCH_CODE_DEMO[args.kind])
+          ) {
+            throw new Error(
+              `${label} demo code is the same as the current ${BRANCH_CODE_LABELS[other]}. Change the ${BRANCH_CODE_LABELS[other]} first, then reset. Nothing was changed.`,
+            );
+          }
+        }
+        await saveSecuritySetting(ctx, BRANCH_CODE_KEYS[args.kind], "");
+        await saveSecuritySetting(ctx, BRANCH_CODE_VALUE_KEYS[args.kind], "");
+      } else {
+        if (!/^[0-9]{3,8}$/.test(args.newCode)) {
+          throw new Error(
+            `New ${label} must be 3 to 8 numbers only, e.g. 2468. It was not saved.`,
+          );
+        }
+        // Morning, Night and Manager codes must all differ, so
+        // the other shift's code (or the Manager Code) can
+        // never open this shift in a branch.
+        for (const other of ["morning", "night", "manager", "logout"] as const) {
+          if (other === args.kind) continue;
+          if (await checkBranchCode(ctx, other, args.newCode)) {
+            throw new Error(
+              `New ${label} is the same as the current ${BRANCH_CODE_LABELS[other]}. Choose a different code. It was not saved.`,
+            );
+          }
+        }
+        await saveSecuritySetting(
+          ctx,
+          BRANCH_CODE_KEYS[args.kind],
+          await branchCodeHash(args.kind, args.newCode),
+        );
+        // Plain value beside the hash so the manager's own
+        // My Account screen can show the current code (owner
+        // order 2026-12-19). Returned to Owner/Manager only.
+        await saveSecuritySetting(
+          ctx,
+          BRANCH_CODE_VALUE_KEYS[args.kind],
+          args.newCode,
+        );
+      }
+      await logSecurityEvent(ctx, {
+        kind: "code_changed",
+        role: "manager",
+        title: `${label} changed`,
+        detail: args.resetDemo
+          ? `${label} reset to the demo code by Owner / Manager.`
+          : `New ${label} set by Owner / Manager.`,
+      });
+      ctx.invalidateQueries();
+      return {
+        ok: true,
+        kind: args.kind,
+        demoActive: await branchCodeDemoActive(ctx, args.kind),
+        currentCode: await currentBranchCodeValue(ctx, args.kind),
+      };
+    },
+  }),
+
+  setShopLogoutCodeEnabled: defineAction({
+    description:
+      "Owner/Manager My Account > Shop Logout Code only: turns the Shop Logout Code ON or OFF. Default OFF — branch Logout direct with no code. ON — pressing Logout in a branch asks for the Shop Logout Code first (checked on the server, cached hash offline) and only the correct code logs the branch out. Only Shop/Branch logout; Owner/Manager, Accounts and Store Keeper logout never ask for it. Branch, Accounts and Store Keeper cannot change this switch and never receive the current code plain.",
+    request: z.object({ ...managerAuth, enabled: z.boolean() }),
+    response: z.object({ ok: z.boolean(), enabled: z.boolean() }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      await saveSecuritySetting(
+        ctx,
+        "shopLogoutCodeEnabled",
+        args.enabled ? "1" : "0",
+      );
+      await logSecurityEvent(ctx, {
+        kind: "code_changed",
+        role: "manager",
+        title: args.enabled
+          ? "Shop Logout Code turned ON"
+          : "Shop Logout Code turned OFF",
+        detail: args.enabled
+          ? "Branch Logout now asks for the Shop Logout Code first."
+          : "Branch Logout is direct again, no code.",
+      });
+      ctx.invalidateQueries();
+      return { ok: true, enabled: args.enabled };
     },
   }),
 
@@ -13721,6 +14487,19 @@ export const Actions = {
           `lofty-pos:manager-password:${args.newPassword}`,
         );
         await saveSetting(ctx, "managerPassword", value);
+        await saveSecuritySetting(
+          ctx,
+          LOGIN_PASSWORD_VALUE_KEYS.manager,
+          args.newPassword,
+        );
+      } else if (stored) {
+        // Current password verified above: keep its plain
+        // value so My Account shows it (owner order 2026-12-19).
+        await saveSecuritySetting(
+          ctx,
+          LOGIN_PASSWORD_VALUE_KEYS.manager,
+          args.currentPassword,
+        );
       }
       await logSecurityEvent(ctx, {
         kind: "password_changed",
@@ -13775,6 +14554,11 @@ export const Actions = {
           target: schema.settings.key,
           set: { value },
         });
+      await saveSecuritySetting(
+        ctx,
+        LOGIN_PASSWORD_VALUE_KEYS.manager,
+        args.newPassword,
+      );
       await logSecurityEvent(ctx, {
         kind: "password_changed",
         role: "manager",
@@ -14105,7 +14889,7 @@ export const Actions = {
   // whether a separate code is set for each action.
   getManagerAccount: defineAction({
     description:
-      "Owner/Manager section My Account: the manager's own account data — the login Gmail and phone number as set by the manager (empty while the demo login is still active), whether the real login password is set or the demo login is still active, the Accounts login Gmail and phone number and whether the real Accounts password is set (Accounts Login section; empty while the Accounts demo login is active), whether a separate manager-chosen code is set for Void Bill, Running Order Cancel and Cash Out short/over (the codes themselves are never shown; the manager can set, change or remove each code any time), the saved Settings Alert Email Address for notification email alerts (empty until the manager saves one in My Account; saving the address is the stored work — no email is claimed sent), whether a separate Clear Notifications password is set in My Account (the password itself is never shown; until one is set, Clear Notifications asks for the manager password), and menu and branch counts. Branch Logout has no password or code — the worker logs out direct.",
+      "Owner/Manager section My Account: the manager's own account data — the login Gmail and phone number as set by the manager (empty while the demo login is still active), whether the real login password is set or the demo login is still active, the Accounts login Gmail and phone number and whether the real Accounts password is set (Accounts Login section; empty while the Accounts demo login is active), whether a separate manager-chosen code is set for Void Bill, Running Order Cancel and Cash Out short/over and the current code that approves each job right now (the separate code when set, otherwise the Manager Code), the saved Settings Alert Email Address for notification email alerts (empty until the manager saves one in My Account; saving the address is the stored work — no email is claimed sent), whether a separate Clear Notifications password is set in My Account and the current password Clear Notifications asks for right now (the separate password when set, otherwise the manager password), the Morning Shift Code, Night Shift Code and Manager Code current values and whether each is still its demo code, and the current Manager / Accounts / Store Keeper login passwords — every current code/password value shown plain at the top of its own My Account screen and in the My Account rows for the manager's ease, demo or own-set alike (owner order 2026-12-19; Owner/Manager only — Branch, Accounts and Store Keeper never receive them). A legacy code set before current values were stored is reset to its demo code / fallback on this call so a real current value always shows, and the reset labels come back in legacyCodesReset, and menu and branch counts. Shop Logout Code: its ON/OFF state and current code (My Account > Shop Logout Code; default OFF = branch Logout direct with no code, ON = branch Logout asks for the code first; only Shop/Branch logout, never Owner/Manager, Accounts or Store Keeper).",
     request: z.object({ token: z.string().trim().min(1).max(200) }),
     response: z.object({
       realPasswordSet: z.boolean(),
@@ -14119,9 +14903,30 @@ export const Actions = {
       storePhone: z.string(),
       settingsAlertEmailAddress: z.string(),
       clearNotificationsPasswordSet: z.boolean(),
+      currentClearNotificationsPassword: z.string(),
+      currentManagerPassword: z.string(),
+      currentAccountsPassword: z.string(),
+      currentStorePassword: z.string(),
+      legacyCodesReset: z.array(z.string()),
+      morningShiftCodeDemoActive: z.boolean(),
+      demoMorningShiftCode: z.string(),
+      currentMorningShiftCode: z.string(),
+      nightShiftCodeDemoActive: z.boolean(),
+      demoNightShiftCode: z.string(),
+      currentNightShiftCode: z.string(),
+      managerCodeDemoActive: z.boolean(),
+      demoManagerCode: z.string(),
+      currentManagerCode: z.string(),
+      shopLogoutCodeEnabled: z.boolean(),
+      shopLogoutCodeDemoActive: z.boolean(),
+      demoShopLogoutCode: z.string(),
+      currentShopLogoutCode: z.string(),
       voidCodeSet: z.boolean(),
+      currentVoidCode: z.string(),
       cancelCodeSet: z.boolean(),
+      currentCancelCode: z.string(),
       cashoutCodeSet: z.boolean(),
+      currentCashoutCode: z.string(),
       itemCount: z.number(),
       activeItemCount: z.number(),
       categoryCount: z.number(),
@@ -14129,6 +14934,11 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Legacy hash-only codes reset to demo / fallback here
+      // (owner order 2026-12-19) so every current value below
+      // is a real code/password the manager can read — never
+      // blank, never "own code set", never "set it once more".
+      const legacyCodesReset = await ensureCurrentCodeValues(ctx);
       const db = ctx.db<typeof schema>();
       const items = await db.select().from(schema.items);
       const cats = await db.select().from(schema.categories);
@@ -14150,11 +14960,53 @@ export const Actions = {
         ),
         clearNotificationsPasswordSet:
           (await storedClearNotificationsPasswordHash(ctx)) !== null,
+        currentClearNotificationsPassword:
+          await currentClearNotificationsPasswordValue(ctx),
+        currentManagerPassword: await currentManagerPasswordValue(ctx),
+        currentAccountsPassword: await currentAccountsPasswordValue(ctx),
+        currentStorePassword: await currentStorePasswordValue(ctx),
+        legacyCodesReset,
+        morningShiftCodeDemoActive: await branchCodeDemoActive(
+          ctx,
+          "morning",
+        ),
+        demoMorningShiftCode: (await branchCodeDemoActive(ctx, "morning"))
+          ? BRANCH_CODE_DEMO.morning
+          : "",
+        // Current code values (owner order 2026-12-19): shown
+        // plain at the top of each code's own My Account
+        // screen so the manager always sees the code that is
+        // running. Owner/Manager only — this action already
+        // requires the manager token; Branch / Accounts /
+        // Store Keeper never receive these fields.
+        currentMorningShiftCode: await currentBranchCodeValue(
+          ctx,
+          "morning",
+        ),
+        nightShiftCodeDemoActive: await branchCodeDemoActive(ctx, "night"),
+        demoNightShiftCode: (await branchCodeDemoActive(ctx, "night"))
+          ? BRANCH_CODE_DEMO.night
+          : "",
+        currentNightShiftCode: await currentBranchCodeValue(ctx, "night"),
+        managerCodeDemoActive: await branchCodeDemoActive(ctx, "manager"),
+        demoManagerCode: (await branchCodeDemoActive(ctx, "manager"))
+          ? BRANCH_CODE_DEMO.manager
+          : "",
+        currentManagerCode: await currentBranchCodeValue(ctx, "manager"),
+        shopLogoutCodeEnabled: await shopLogoutCodeEnabled(ctx),
+        shopLogoutCodeDemoActive: await branchCodeDemoActive(ctx, "logout"),
+        demoShopLogoutCode: (await branchCodeDemoActive(ctx, "logout"))
+          ? BRANCH_CODE_DEMO.logout
+          : "",
+        currentShopLogoutCode: await currentBranchCodeValue(ctx, "logout"),
         voidCodeSet: (await storedApprovalCodeHash(ctx, "void")) !== null,
+        currentVoidCode: await currentApprovalCodeValue(ctx, "void"),
         cancelCodeSet:
           (await storedApprovalCodeHash(ctx, "cancel")) !== null,
+        currentCancelCode: await currentApprovalCodeValue(ctx, "cancel"),
         cashoutCodeSet:
           (await storedApprovalCodeHash(ctx, "cashout")) !== null,
+        currentCashoutCode: await currentApprovalCodeValue(ctx, "cashout"),
         itemCount: items.length,
         activeItemCount: items.filter((i) => i.active === 1).length,
         categoryCount: cats.length,
@@ -14165,7 +15017,7 @@ export const Actions = {
 
   setManagerApprovalCode: defineAction({
     description:
-      "Owner/Manager section My Account: the manager chooses the separate code for one approval — Void Bill, Running Order Cancel, or Cash Out short/over — and can set or change it any time. The current manager password is required; from then on that action's approval asks for this code. The code is stored hashed and never shown again.",
+      "Owner/Manager section My Account: the manager chooses the separate code for one approval — Void Bill, Running Order Cancel, or Cash Out short/over — and can set or change it any time. The current manager password is required; from then on that action's approval asks for this code. The current code shows plain in My Account for the manager's ease (owner order 2026-12-19); Branch, Accounts and Store Keeper never receive it.",
     request: z.object({
       token: z.string().trim().min(1).max(200),
       kind: z.enum(["void", "cancel", "cashout"]),
@@ -14181,7 +15033,7 @@ export const Actions = {
           "Code must be 4 to 12 letters or digits, no spaces",
         ),
     }),
-    response: z.object({ ok: z.boolean() }),
+    response: z.object({ ok: z.boolean(), currentCode: z.string() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
       if (!(await checkManagerPassword(ctx, args.currentPassword))) {
@@ -14204,6 +15056,19 @@ export const Actions = {
           target: schema.settings.key,
           set: { value },
         });
+      // Plain value beside the hash so My Account shows the
+      // current code (owner order 2026-12-19). Manager only.
+      await saveSecuritySetting(
+        ctx,
+        approvalCodeValueKey(args.kind),
+        args.newCode,
+      );
+      if (await storedManagerPasswordHash(ctx))
+        await saveSecuritySetting(
+          ctx,
+          LOGIN_PASSWORD_VALUE_KEYS.manager,
+          args.currentPassword,
+        );
       await logSecurityEvent(ctx, {
         kind: "code_changed",
         role: "manager",
@@ -14211,13 +15076,16 @@ export const Actions = {
         detail: "Set by Owner / Manager.",
       });
       ctx.invalidateQueries();
-      return { ok: true };
+      return {
+        ok: true,
+        currentCode: await currentApprovalCodeValue(ctx, args.kind),
+      };
     },
   }),
 
   clearManagerApprovalCode: defineAction({
     description:
-      "Owner/Manager section My Account: removes the separate code the manager chose for one approval (Void Bill, Running Order Cancel, or Cash Out short/over) — the manager can remove it any time, and that approval goes back to asking for the manager password or the manager code. The current manager password is required.",
+      "Owner/Manager section My Account: removes the separate code the manager chose for one approval (Void Bill, Running Order Cancel, or Cash Out short/over) — the manager can remove it any time, and that approval goes back to asking for the manager password or the manager code, which then shows as the current code in My Account. The current manager password is required.",
     request: z.object({
       token: z.string().trim().min(1).max(200),
       kind: z.enum(["void", "cancel", "cashout"]),
@@ -14226,7 +15094,7 @@ export const Actions = {
         .min(1, "Enter the current manager password")
         .max(60),
     }),
-    response: z.object({ ok: z.boolean() }),
+    response: z.object({ ok: z.boolean(), currentCode: z.string() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
       if (!(await checkManagerPassword(ctx, args.currentPassword))) {
@@ -14234,10 +15102,18 @@ export const Actions = {
           `Current manager password is wrong. ${APPROVAL_KIND_LABELS[args.kind]} code was not removed.`,
         );
       }
+      await ensureCurrentCodeValues(ctx);
       const db = ctx.db<typeof schema>();
       await db
         .delete(schema.settings)
         .where(eq(schema.settings.key, `managerCode:${args.kind}`));
+      await saveSecuritySetting(ctx, approvalCodeValueKey(args.kind), "");
+      if (await storedManagerPasswordHash(ctx))
+        await saveSecuritySetting(
+          ctx,
+          LOGIN_PASSWORD_VALUE_KEYS.manager,
+          args.currentPassword,
+        );
       await logSecurityEvent(ctx, {
         kind: "code_changed",
         role: "manager",
@@ -14245,7 +15121,10 @@ export const Actions = {
         detail: "Removed by Owner / Manager.",
       });
       ctx.invalidateQueries();
-      return { ok: true };
+      return {
+        ok: true,
+        currentCode: await currentApprovalCodeValue(ctx, args.kind),
+      };
     },
   }),
 
@@ -14258,7 +15137,7 @@ export const Actions = {
   // password maangta hai.
   setClearNotificationsPassword: defineAction({
     description:
-      "Owner/Manager section My Account, Clear Notifications Password: the manager sets or changes the password that Clear Notifications asks for in Manager, Accounts and Store Keeper alike. The current manager password is required; from then on only this password clears notifications (the manager password no longer does). Stored hashed and never shown. Branch, Accounts and Store Keeper cannot see or change it.",
+      "Owner/Manager section My Account, Clear Notifications Password: the manager sets or changes the password that Clear Notifications asks for in Manager, Accounts and Store Keeper alike. The current manager password is required; from then on only this password clears notifications (the manager password no longer does). The current password shows plain in My Account for the manager's ease (owner order 2026-12-19). Branch, Accounts and Store Keeper cannot see or change it.",
     request: z.object({
       token: z.string().trim().min(1).max(200),
       currentPassword: z
@@ -14271,7 +15150,7 @@ export const Actions = {
         .min(1, "Enter the new Clear Notifications password")
         .max(60),
     }),
-    response: z.object({ ok: z.boolean() }),
+    response: z.object({ ok: z.boolean(), currentPassword: z.string() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
       if (!(await checkManagerPassword(ctx, args.currentPassword))) {
@@ -14287,6 +15166,17 @@ export const Actions = {
         `lofty-pos:clear-notifications-password:${args.newPassword}`,
       );
       await saveSetting(ctx, "clearNotificationsPassword", value);
+      await saveSecuritySetting(
+        ctx,
+        CLEAR_NOTIFICATIONS_VALUE_KEY,
+        args.newPassword,
+      );
+      if (await storedManagerPasswordHash(ctx))
+        await saveSecuritySetting(
+          ctx,
+          LOGIN_PASSWORD_VALUE_KEYS.manager,
+          args.currentPassword,
+        );
       await logSecurityEvent(ctx, {
         kind: "password_changed",
         role: "manager",
@@ -14294,7 +15184,11 @@ export const Actions = {
         detail: "Set by Owner / Manager.",
       });
       ctx.invalidateQueries();
-      return { ok: true };
+      return {
+        ok: true,
+        currentPassword:
+          await currentClearNotificationsPasswordValue(ctx),
+      };
     },
   }),
 
@@ -14308,7 +15202,7 @@ export const Actions = {
         .min(1, "Enter the current manager password")
         .max(60),
     }),
-    response: z.object({ ok: z.boolean() }),
+    response: z.object({ ok: z.boolean(), currentPassword: z.string() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
       if (!(await checkManagerPassword(ctx, args.currentPassword))) {
@@ -14316,7 +15210,15 @@ export const Actions = {
           "Current manager password is wrong. Clear Notifications password was not removed.",
         );
       }
+      await ensureCurrentCodeValues(ctx);
       await saveSetting(ctx, "clearNotificationsPassword", "");
+      await saveSecuritySetting(ctx, CLEAR_NOTIFICATIONS_VALUE_KEY, "");
+      if (await storedManagerPasswordHash(ctx))
+        await saveSecuritySetting(
+          ctx,
+          LOGIN_PASSWORD_VALUE_KEYS.manager,
+          args.currentPassword,
+        );
       await logSecurityEvent(ctx, {
         kind: "password_changed",
         role: "manager",
@@ -14324,7 +15226,11 @@ export const Actions = {
         detail: "Clear Notifications asks for the manager password again.",
       });
       ctx.invalidateQueries();
-      return { ok: true };
+      return {
+        ok: true,
+        currentPassword:
+          await currentClearNotificationsPasswordValue(ctx),
+      };
     },
   }),
 
@@ -14953,9 +15859,12 @@ export const Actions = {
           "Cash In is already done for this shift. Cash Out first — then Cash In opens again for the next shift.",
         );
       }
-      if (args.kind === "in" && !(await checkWorkerPin(ctx, branch, args.pin))) {
+      if (
+        args.kind === "in" &&
+        !(await checkShiftCodeAt(ctx, args.pin, clientDate(args.clientCreatedAt)))
+      ) {
         throw new Error(
-          "Worker PIN is wrong. Cash In was not saved — enter the correct PIN.",
+          `${BRANCH_CODE_LABELS[shiftCodeKindAt(clientDate(args.clientCreatedAt))]} is wrong. Cash In was not saved — enter the correct code.`,
         );
       }
       const db = ctx.db<typeof schema>();
@@ -15604,7 +16513,7 @@ export const Actions = {
 
   getOfflineBackup: defineAction({
     description:
-      "Owner/Manager only: the Offline Mode ON/OFF state (Manager control — nothing about it shows in a branch), whole-system record counts, when the last Backup file was made, and the automatic online backups list with date — Daily and Weekly, each made by the system itself (opening this option also makes/refreshes the current period backups; old backups stay safe and are never deleted).",
+      "Owner/Manager only: the Offline Mode ON/OFF state (Manager control — nothing about it shows in a branch), whole-system record counts, when the last Backup file was made, and the automatic online backups list with date — Daily and Weekly, each made by the system itself (opening this option only shows the list, it makes no backup — owner order 2026-12-19 after clearing all demo testing backups, so the list stays empty until Backup Now or the nightly automatic backup makes a new one; old backups stay safe and are never deleted by opening).",
     request: z.object({ token: z.string().max(200) }),
     response: z.object({
       offlineMode: z.boolean(),
@@ -15625,7 +16534,12 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
-      await ensurePeriodBackups(ctx, false);
+      // Owner order 2026-12-19 ("Backup jo bny hyn unhy b
+      // clear kr"): opening Offline & Backup only SHOWS the
+      // list — it must not make a backup by itself, or the
+      // cleared list would never look empty. New backups
+      // still come from Backup Now (makeDailyBackupNow) and
+      // the nightly automatic run (runDailyBackup).
       const db = ctx.db<typeof schema>();
       const counts: Record<string, number> = {};
       let totalRecords = 0;
@@ -15638,7 +16552,19 @@ export const Actions = {
       }
       return {
         offlineMode: await offlineModeEnabled(ctx),
-        lastBackupAt: await storedSetting(ctx, "lastBackupAt"),
+        // Last Backup header (audit fix 2026-12-19): the newest
+        // of the exported file time and the automatic Daily /
+        // Weekly backups — pehle sirf export file ginta tha, is
+        // liye backups hone par bhi header "—"/purana dikhta tha.
+        lastBackupAt: await (async () => {
+          const stored = await storedSetting(ctx, "lastBackupAt");
+          const backups = await listDailyBackups(ctx);
+          const newest = backups.reduce(
+            (max, b) => (b.updatedAt > max ? b.updatedAt : max),
+            stored,
+          );
+          return newest;
+        })(),
         counts,
         totalRecords,
         dailyBackups: await listDailyBackups(ctx),
