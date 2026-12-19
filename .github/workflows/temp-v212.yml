@@ -1,0 +1,41 @@
+name: temp-v212
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  replace:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Replace repo with v212 package
+        run: |
+          set -e
+          test -f lofty-pos-live-v212.zip
+          rm -rf /tmp/pkg
+          mkdir -p /tmp/pkg
+          unzip -q lofty-pos-live-v212.zip -d /tmp/pkg
+          rm -rf /tmp/pkg/__MACOSX
+          find /tmp/pkg -name .DS_Store -delete
+          SRC=/tmp/pkg
+          if [ ! -f "$SRC/package.json" ]; then
+            PJ=$(find /tmp/pkg -maxdepth 3 -name package.json | head -n 1)
+            test -n "$PJ"
+            SRC=$(dirname "$PJ")
+          fi
+          echo "Package root: $SRC"
+          ls -la "$SRC"
+          test -f "$SRC/package.json"
+          test -d "$SRC/public"
+          test -d "$SRC/server"
+          rsync -a --delete --exclude='.git/' "$SRC"/ ./
+          rm -f lofty-pos-live-v212.zip .github/workflows/temp-v212.yml
+          rmdir .github/workflows .github 2>/dev/null || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Lofty POS v212 - fixed screen, instant code, fresh zero"
+          git push
