@@ -1,0 +1,370 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1797379605397,
+      "tag": "0001_initial",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797379605397,
+      "tag": "0002_pos_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797380310795,
+      "tag": "0003_cash_movements",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797382714099,
+      "tag": "0004_branch_login_bills",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797386642615,
+      "tag": "0005_cash_summary_and_cancelled_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797393313219,
+      "tag": "0006_clear_punched_bills_and_cash_data",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797397994581,
+      "tag": "0007_void_bill_manager_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797398619712,
+      "tag": "0008_remote_void_approvals",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797401301192,
+      "tag": "0009_cash_out_short_over_manager_approval",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797402852580,
+      "tag": "0010_bill_payment_splits",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797405854659,
+      "tag": "0011_cash_out_manager_reason_incident_report",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797410693986,
+      "tag": "0012_manager_expenses_for_profit",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797411422879,
+      "tag": "0013_manager_operations_finance_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1797414319923,
+      "tag": "0014_daily_inventory_sheets",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1797414508589,
+      "tag": "0015_additional_inventory_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1797415029660,
+      "tag": "0016_inventory_quantity_text",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1797415659186,
+      "tag": "0017_inventory_receipts",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1797415659186,
+      "tag": "0018_store_stock_items",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1797415659186,
+      "tag": "0019_purchase_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1797467319365,
+      "tag": "0020_sent_inventory_store_to_branch",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1797473524905,
+      "tag": "0021_offline_client_ref",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1797474624798,
+      "tag": "0022_clear_demo_testing_data",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1797487102788,
+      "tag": "0023_daily_automatic_backups",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1797495215884,
+      "tag": "0024_punching_speed_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1797498463314,
+      "tag": "0025_clear_demo_test_data_dashboard_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797499097471,
+      "tag": "0026_demo_branch_phone_numbers_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797500761967,
+      "tag": "0027_demo_vat_number_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "6",
+      "when": 1797531669010,
+      "tag": "0028_staff_punches_check_in",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "6",
+      "when": 1797532183792,
+      "tag": "0029_staff_duty_schedule",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1797539401530,
+      "tag": "0030_clear_demo_testing_data_before_live",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1797552179128,
+      "tag": "0031_approval_reason_option_and_branch_presence",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1797557356763,
+      "tag": "0032_inventory_edited_notification",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1797566445926,
+      "tag": "0033_clear_demo_testing_data_owner_ready",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1797574702331,
+      "tag": "0034_menu_item_ingredients",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1797576467537,
+      "tag": "0035_ingredient_recipe_and_usage",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1797577970419,
+      "tag": "0036_clear_all_demo_testing_data_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1797623495652,
+      "tag": "0037_security_system_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1797625296160,
+      "tag": "0038_bugfix_presence_and_dead_branch_logout_cleanup",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1797639618163,
+      "tag": "0039_bill_sales_shift",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1797645934395,
+      "tag": "0040_clear_all_demo_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1797646410975,
+      "tag": "0041_final_clear_demo_testing_backups_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1797646410975,
+      "tag": "0041_final_clear_demo_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1797649652861,
+      "tag": "0042_audit_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1797651137527,
+      "tag": "0043_video_process_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "6",
+      "when": 1797651776540,
+      "tag": "0044_same_process_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "6",
+      "when": 1797653626649,
+      "tag": "0045_bug_check_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "6",
+      "when": 1797655288500,
+      "tag": "0046_big_final_check_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1797659038870,
+      "tag": "0047_dot_main_only_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1797659574993,
+      "tag": "0048_payment_method_same_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1797660627079,
+      "tag": "0049_instant_code_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1797660979144,
+      "tag": "0050_screen_fix_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "6",
+      "when": 1797661445680,
+      "tag": "0051_clear_all_demo_fresh_zero",
+      "breakpoints": true
+    }
+  ]
+}

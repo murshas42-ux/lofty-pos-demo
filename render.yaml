@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: lofty-pos-demo
+    name: lofty-donut-pos
     runtime: node
     plan: free
     region: frankfurt

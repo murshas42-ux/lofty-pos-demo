@@ -19,7 +19,7 @@ import * as schema from "./src/schema";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const publicDir = join(root, "public");
 const port = Number(process.env.PORT || 3000);
-const dbPath = process.env.DB_PATH || join(root, "lofty-pos-demo.db");
+const dbPath = process.env.DB_PATH || join(root, "lofty-donut-pos.db");
 
 const sqlite = new Database(dbPath);
 sqlite.pragma("journal_mode = WAL");
@@ -201,7 +201,7 @@ try {
 createServer((req, res) => {
   const url = new URL(req.url || "/", "http://localhost");
   if (url.pathname === "/healthz") {
-    sendJson(res, 200, { ok: true, service: "lofty-pos-demo" });
+    sendJson(res, 200, { ok: true, service: "lofty-donut-pos" });
     return;
   }
   if (url.pathname === "/actions" && req.method === "POST") {
