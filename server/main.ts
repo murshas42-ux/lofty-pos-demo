@@ -7,6 +7,7 @@
 // bills reset when the free service restarts. Real branch use
 // needs the paid server + database (owner decision, later).
 import { createServer } from "node:http";
+import { gzipSync } from "node:zlib";
 import { readFile, readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -134,6 +135,7 @@ async function handleAction(req: any, res: any) {
     return;
   }
   try {
+    await ready;
     const args = action.request.parse(body.args ?? {});
     const data = await action.handler(ctx, args);
     const checked = action.response.parse(data);
@@ -157,10 +159,19 @@ async function handleAction(req: any, res: any) {
   }
 }
 
-async function serveStatic(urlPath: string, res: any) {
+let indexGzip: Buffer | null = null;
+async function serveStatic(urlPath: string, req: any, res: any) {
   const clean = normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, "");
   let filePath = join(publicDir, clean === "/" ? "index.html" : clean);
   if (!filePath.startsWith(publicDir) || !existsSync(filePath)) {
+    // A missing asset (logo, icon, script) must be a real 404,
+    // never index.html dressed as an image (bug fix 2026-12-19:
+    // khaali sunahra gola logo). Only page routes fall back.
+    if (extname(clean)) {
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end("Not found");
+      return;
+    }
     filePath = join(publicDir, "index.html");
   }
   try {
@@ -173,30 +184,53 @@ async function serveStatic(urlPath: string, res: any) {
       filePath.endsWith("sw.js") ||
       filePath.endsWith("sw.cjs") ||
       filePath.endsWith("manifest.webmanifest");
-    res.writeHead(200, {
+    const headers: Record<string, string> = {
       "content-type": type,
       "cache-control":
         isHtml || isPwaShell
           ? "no-store"
           : "public, max-age=31536000, immutable",
       ...(isPwaShell ? { "service-worker-allowed": "/" } : {}),
-    });
-    res.end(data);
+    };
+    // The one-file page is ~1.8 MB; gzip (cached after first
+    // request) makes the first login screen arrive far faster
+    // on a small free server / slow phone internet.
+    if (
+      isHtml &&
+      String(req.headers["accept-encoding"] || "").includes("gzip")
+    ) {
+      indexGzip ??= gzipSync(data, { level: 6 });
+      headers["content-encoding"] = "gzip";
+      headers["vary"] = "accept-encoding";
+      res.writeHead(200, headers);
+      res.end(req.method === "HEAD" ? undefined : indexGzip);
+      return;
+    }
+    res.writeHead(200, headers);
+    res.end(req.method === "HEAD" ? undefined : data);
   } catch {
     res.writeHead(404, { "content-type": "text/plain" });
     res.end("Not found");
   }
 }
 
-await migrate();
-// Seed the demo menu once per fresh database (the page also
-// calls seedStarter itself; doing it here means the very first
-// open is already complete).
-try {
-  await (Actions as Record<string, any>).seedStarter.handler(ctx, {});
-} catch (err) {
-  console.error("seedStarter on boot failed:", err);
-}
+// Listen FIRST, prepare data behind it (bug fix 2026-12-19:
+// live chhote server par login jawab hi nahi deta tha kyunke
+// server migrations + seed khatam honay tak port hi nahi
+// kholta tha — health check aur login screen dono atke rehte
+// thay). Now /healthz and the login page + logo answer at
+// once; action calls wait for the ready promise, so the first
+// login simply takes the few seconds the seed needs instead
+// of failing with "server is taking too long".
+const ready = (async () => {
+  await migrate();
+  try {
+    await (Actions as Record<string, any>).seedStarter.handler(ctx, {});
+  } catch (err) {
+    console.error("seedStarter on boot failed:", err);
+  }
+  console.log("Lofty POS data ready");
+})();
 
 createServer((req, res) => {
   const url = new URL(req.url || "/", "http://localhost");
@@ -209,7 +243,7 @@ createServer((req, res) => {
     return;
   }
   if (req.method === "GET" || req.method === "HEAD") {
-    void serveStatic(url.pathname, res);
+    void serveStatic(url.pathname, req, res);
     return;
   }
   res.writeHead(405, { "content-type": "text/plain" });

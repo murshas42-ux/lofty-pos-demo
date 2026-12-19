@@ -2740,13 +2740,14 @@ async function ensureInventoryCatalog(ctx: Ctx): Promise<void> {
     .from(schema.inventoryCatalog)
     .orderBy(asc(schema.inventoryCatalog.sort), asc(schema.inventoryCatalog.id));
   if (!seeded && catalog.length === 0) {
-    for (const [index, item] of INVENTORY_CATALOG_SEED.entries()) {
-      await db.insert(schema.inventoryCatalog).values({
-        name: item.name,
-        unit: item.unit,
-        sort: index + 1,
-      });
-    }
+    if (INVENTORY_CATALOG_SEED.length > 0)
+      await db.insert(schema.inventoryCatalog).values(
+        INVENTORY_CATALOG_SEED.map((item, index) => ({
+          name: item.name,
+          unit: item.unit,
+          sort: index + 1,
+        })),
+      );
     catalog = await db
       .select()
       .from(schema.inventoryCatalog)
@@ -2759,10 +2760,10 @@ async function ensureInventoryCatalog(ctx: Ctx): Promise<void> {
   const have = new Set(
     stockRows.filter((r) => r.catalogId > 0).map((r) => `${r.branchCode}:${r.catalogId}`),
   );
-  for (const branch of branches) {
-    for (const item of catalog) {
-      if (have.has(`${branch.code}:${item.id}`)) continue;
-      await db.insert(schema.stockItems).values({
+  const missingStock = branches.flatMap((branch) =>
+    catalog
+      .filter((item) => !have.has(`${branch.code}:${item.id}`))
+      .map((item) => ({
         name: item.name,
         branchCode: branch.code,
         quantityMilli: 0,
@@ -2770,9 +2771,10 @@ async function ensureInventoryCatalog(ctx: Ctx): Promise<void> {
         lowLimitMilli: 0,
         catalogId: item.id,
         sort: item.sort,
-      });
-    }
-  }
+      })),
+  );
+  if (missingStock.length > 0)
+    await db.insert(schema.stockItems).values(missingStock);
 }
 
 // Store Stock (owner rule 2026-12-16): central store / godam
@@ -6922,16 +6924,18 @@ export const Actions = {
             .values({ name: group.category, sort: catSort++ })
             .returning();
           if (!cat) continue;
-          let itemSort = 0;
-          for (const [name, priceFils] of group.items) {
-            await db.insert(schema.items).values({
-              categoryId: cat.id,
-              name,
-              priceFils,
-              active: 1,
-              sort: itemSort++,
-            });
-          }
+          // One bulk insert per category (small live server):
+          // 149 one-by-one inserts blocked the first login.
+          if (group.items.length > 0)
+            await db.insert(schema.items).values(
+              group.items.map(([name, priceFils], itemSort) => ({
+                categoryId: cat.id,
+                name,
+                priceFils,
+                active: 1,
+                sort: itemSort,
+              })),
+            );
         }
       } else {
         // Fix only the three donut categories in place (v5 rule:

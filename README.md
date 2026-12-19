@@ -1,31 +1,19 @@
 # Lofty POS — free demo link (Render free)
 
-Updated standalone package of artifact `punching-software` v213
-(2026-12-19): login hang fix — har role (Branch,
-Owner/Manager, Accounts, Store Keeper) ka login foran khulta
-hai, "Logging in…" par atakna khatam; server jawab na de to
-15 second mein saaf paighaam aur dobara tap. Poora POS check
-ho chuka hai. Punching screen bilkul fix, ek hi screen, bill
-wala hissa dukaan jaisa patla, code ek click par foran
-khulta hai. Payment Method wali window dukaan walay POS jaisi
-bilkul — window beech mein khulti hai, peeche punching halka
-dikhta hai, phone aur computer dono par. Bayein 3 column mein
-bare dabay, sirf naam, koi icon nahi. Dayein patla hisaab:
-Order ID, Ticket Number, Order Type, Cashier Name, phir Total
-Amount, Amount Paid, Balance, sab se neeche laal Close. Upar
-Saved · Online nahi, doosra total nahi, item wali line nahi,
-hidayat wala dabba nahi — scroll nahi karna parta. Tareeqay
-sirf wohi 7 jo ON hain: Cash, Card, BenefitPay, Apple Pay,
-Talabat, Jahez, Keeta. Cash dabane par raqam wali choti
-window, Confirm/Cancel, Give Back bara, No par wapas wahi
-window, Yes par receipt aur Done se seedha main menu.
-Punching mein Saved/dot/Sync kuch nahi, dot aur Sync sirf
-main menu par. Baqi sab waisa hi hai: shop-style punching
-process with Lofty's own option names and green/gold look,
-Morning/Night Shift Sales, pagination, dark-green branch
-keyboard, Install App kept (Full Screen option removed),
-Shop Logout Code in My Account (default OFF), dashboard,
-Security, ingredients, staff check-in, offline sync.
+Updated standalone package of artifact `punching-software` v214
+(2026-12-19): live login fix — pehli login screen par hi
+"Demo Login · For Checking" wala dabba saaf dikhta hai
+(Branch, Owner/Manager, Accounts, Store Keeper — Gmail, phone,
+password aur Use Demo Login; ek click mein bhar kar andar khul
+jata hai). Logo theek dikhta hai (khaali sunahra gola khatam).
+Chhote muft server ke liye login halka: server port foran
+kholta hai, page/logo pehle jawab dete hain, data peeche
+tayyar hota hai; page gzip mein jata hai; login jawab slow ho
+to khud 3 dafa koshish karta hai, ghalat password par saaf
+paighaam. Punching ek screen fix (phone + computer check),
+Cash In ke baad options band rehne wali kharabi theek.
+Data bilkul naya zero (migration 0053), menu 149, inventory
+catalog 71, Shop Logout Code OFF, naam koi change nahi.
 
 Demo only. This is not official POS. This is only demo.
 
@@ -44,7 +32,7 @@ demo logins/codes are replaced or hidden.
   12 branches, 149 menu items, 71 inventory catalog items
   (seeded lazily on first Daily Inventory / Stock open),
   bills 0, har branch Cash In ke liye tayyar (Cash Out band),
-  Shop Logout Code OFF. Migration 0052 clears all demo/testing
+  Shop Logout Code OFF. Migration 0053 clears all demo/testing
   data again, so the POS starts bilkul naya zero.
 - Fresh live data does NOT carry over artifact data.
 - Free disk is temporary: demo bills/data reset when the free
