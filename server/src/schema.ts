@@ -97,6 +97,21 @@ export const bills = sqliteTable("bills", {
   shift: text("shift", { enum: ["", "morning", "night"] })
     .notNull()
     .default(""),
+  // Pickup Dashboard (owner order 2026-12-19): a paid Pickup /
+  // Car Pickup bill waits at the counter until the worker marks
+  // it Ready, then Picked Up when the customer takes it.
+  // "" = Waiting (every paid pickup bill starts here, including
+  // older bills punched before this option existed). Only
+  // pickup bills ever carry ready/picked_up; every other order
+  // type stays "". The two times stamp when each step was
+  // marked; null until then.
+  pickupStatus: text("pickup_status", {
+    enum: ["", "ready", "picked_up"],
+  })
+    .notNull()
+    .default(""),
+  pickupReadyAt: integer("pickup_ready_at", { mode: "timestamp_ms" }),
+  pickupDoneAt: integer("pickup_done_at", { mode: "timestamp_ms" }),
 });
 
 export const billLines = sqliteTable("bill_lines", {

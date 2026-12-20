@@ -103,6 +103,21 @@ const billSchema = z.object({
   lines: z.array(billLineSchema),
 });
 
+// Pickup Dashboard order (owner order 2026-12-19): a paid
+// Pickup / Car Pickup bill plus where it stands at the
+// counter — "waiting" until the worker marks it Ready, then
+// "ready", then "picked_up" when the customer takes it.
+const pickupOrderSchema = billSchema.extend({
+  pickupStatus: z.enum(["waiting", "ready", "picked_up"]),
+  pickupReadyAt: z.string().nullable(),
+  pickupDoneAt: z.string().nullable(),
+});
+
+// The order types that wait at the counter for the customer
+// to collect. Sit & Eat / Home Delivery never enter the
+// Pickup Dashboard.
+const PICKUP_ORDER_TYPES = ["Pickup", "Car Pickup"] as const;
+
 type BillRow = typeof schema.bills.$inferSelect;
 type LineRow = typeof schema.billLines.$inferSelect;
 
@@ -211,6 +226,23 @@ function toBill(row: BillRow, lines: LineRow[]): z.infer<typeof billSchema> {
       priceFils: l.priceFils,
       qty: l.qty,
     })),
+  };
+}
+
+function toPickupOrder(
+  row: BillRow,
+  lines: LineRow[],
+): z.infer<typeof pickupOrderSchema> {
+  return {
+    ...toBill(row, lines),
+    pickupStatus:
+      row.pickupStatus === "ready" || row.pickupStatus === "picked_up"
+        ? row.pickupStatus
+        : "waiting",
+    pickupReadyAt: row.pickupReadyAt
+      ? row.pickupReadyAt.toISOString()
+      : null,
+    pickupDoneAt: row.pickupDoneAt ? row.pickupDoneAt.toISOString() : null,
   };
 }
 
@@ -406,16 +438,142 @@ async function loadPrinterSettings(
     .limit(1);
   const raw = rows[0]?.value;
   if (!raw) return { ...DEFAULT_PRINTER_SETTINGS };
+  // Settings band (owner order 2026-12-20, poora recheck:
+  // "poori settings ko lock karo, koi setting hilni nahi
+  // chahiye"): har hisa alag parha jata hai — ek hisa purana
+  // ya kharab ho to sirf wahi starting wala aata hai, baaki
+  // save shuda setting waisi hi rehti hai, poori setting
+  // kabhi wapas nahi jati. Phone + computer dono.
   try {
-    const parsed = printerSettingsSchema.safeParse({
-      ...DEFAULT_PRINTER_SETTINGS,
-      ...(JSON.parse(raw) as Record<string, unknown>),
-    });
+    const stored = JSON.parse(raw) as Record<string, unknown>;
+    if (!stored || typeof stored !== "object" || Array.isArray(stored))
+      return { ...DEFAULT_PRINTER_SETTINGS };
+    const merged: Record<string, unknown> = { ...DEFAULT_PRINTER_SETTINGS };
+    for (const key of Object.keys(DEFAULT_PRINTER_SETTINGS)) {
+      const field = printerSettingsSchema.shape[
+        key as keyof PrinterSettings
+      ].safeParse(stored[key]);
+      if (field.success) merged[key] = field.data;
+    }
+    const parsed = printerSettingsSchema.safeParse(merged);
     if (parsed.success) return parsed.data;
   } catch {
     /* a stored value that no longer parses falls back to the counter profile */
   }
   return { ...DEFAULT_PRINTER_SETTINGS };
+}
+
+// Branch home options setting (owner order 2026-12-20: ye
+// setting Owner / Manager walay hisay mein hai — udhar Branch
+// Settings option mein har branch chun kar us branch ke saaray
+// home dabon ki setting hoti hai, jo dabaa band karo woh us
+// branch walay page par nazar nahi aata, jo khula ho woh nazar
+// aata hai). Stored per branch in settings as
+// branchTiles:<CODE>, printer wali tarah, taake har branch apni
+// setting rakhe aur dobara kholne par waisi hi rahe. Saaray 16
+// dabay band ho sakte hain, Branch Settings wala dabaa bhi —
+// setting wapas Owner / Manager walay hisay se khulti hai,
+// branch wala banda is setting ko nahi badal sakta, woh sirf
+// apni branch ki setting parhta hai.
+const branchTileKeySchema = z.enum([
+  "sitEat",
+  "pickupOrder",
+  "carPickup",
+  "homeDelivery",
+  "runningOrders",
+  "pickupDashboard",
+  "cancelBill",
+  "payLaterSettle",
+  "findOrder",
+  "cashIn",
+  "cashOut",
+  "dailyInventory",
+  "logoutBranch",
+  "staffCheckIn",
+  "branchSettings",
+  "advanceOrder",
+]);
+
+const branchTileSettingsSchema = z.object({
+  hidden: z.array(branchTileKeySchema).max(16),
+  // Pickup Dashboard band (owner order 2026-12-20, branch
+  // wali tasveer: "isko idhar se abhi band karo lekin iski
+  // settings udhar save hi rakhna" + "iska kaam bhi band
+  // karo"): Pickup Dashboard har branch ke page se band hai
+  // aur us ka kaam bhi band hai, lekin us ki setting Owner /
+  // Manager > Branch Settings mein save rehti hai — wahan se
+  // ON karne par dabaa aur kaam dono wapas khul jate hain.
+  // Ye nishan batata hai ke Owner ne band honay ke baad
+  // setting save ki hai; nishan na ho to purani save setting
+  // ke bawajood Pickup Dashboard band hi rehta hai.
+  pickupDashboardDecided: z.boolean().optional(),
+});
+
+type BranchTileSettings = z.infer<typeof branchTileSettingsSchema>;
+
+function cleanBranchTileSettings(
+  settings: BranchTileSettings,
+  decided = false,
+): BranchTileSettings {
+  const hidden = [...new Set(settings.hidden)];
+  const pickupDashboardDecided =
+    decided || settings.pickupDashboardDecided === true;
+  if (!pickupDashboardDecided && !hidden.includes("pickupDashboard"))
+    hidden.push("pickupDashboard");
+  return { hidden, pickupDashboardDecided };
+}
+
+async function requirePickupDashboardOn(
+  ctx: Ctx,
+  branch: Branch,
+): Promise<void> {
+  const settings = await loadBranchTileSettings(ctx, branch);
+  if (settings.hidden.includes("pickupDashboard"))
+    throw new Error(
+      "Pickup Dashboard is turned off for this branch. Owner/Manager can turn it on in Branch Settings.",
+    );
+}
+
+async function loadBranchTileSettings(
+  ctx: Ctx,
+  branch: Branch,
+): Promise<BranchTileSettings> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.settings)
+    .where(eq(schema.settings.key, `branchTiles:${branch.code}`))
+    .limit(1);
+  const raw = rows[0]?.value;
+  if (!raw) return cleanBranchTileSettings({ hidden: [] });
+  // Settings band (owner order 2026-12-20, poora recheck):
+  // save shuda band dabay waisay hi rehte hain — koi purana
+  // ya ajnabi naam aa jaye to sirf wahi chhut-ta hai, saaray
+  // dabay khud wapas nazar nahi aate. Jo Owner/Manager ne
+  // Branch Settings mein band kiya, woh band hi rehta hai
+  // jab tak woh khud na khole. Phone + computer dono.
+  try {
+    const stored = JSON.parse(raw) as {
+      hidden?: unknown;
+      pickupDashboardDecided?: unknown;
+    };
+    if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+      const known = new Set<string>(branchTileKeySchema.options);
+      const hidden = (
+        Array.isArray(stored.hidden) ? stored.hidden : []
+      ).filter(
+        (k): k is z.infer<typeof branchTileKeySchema> =>
+          typeof k === "string" && known.has(k),
+      );
+      return cleanBranchTileSettings({
+        hidden,
+        pickupDashboardDecided: stored.pickupDashboardDecided === true,
+      });
+    }
+  } catch {
+    /* a stored value that no longer parses shows every option again */
+  }
+  return cleanBranchTileSettings({ hidden: [] });
 }
 
 async function sha256(text: string): Promise<string> {
@@ -1651,6 +1809,17 @@ async function checkClearNotificationsPassword(
   return given === stored;
 }
 
+// Clear Notifications password ON/OFF (owner order
+// 2026-12-20): setting Notification Settings (gear) mein hai.
+// OFF (default — owner ne kaha password wala khana abhi hata
+// do) par Clear Notifications baghair password saaf ho jata
+// hai; ON karne par wahi Clear Notifications password maangta
+// hai jo My Account mein set hai. Sirf Owner/Manager ON/OFF
+// badal sakta hai; Accounts/Store Keeper ko haalat dikhti hai.
+async function clearNotificationsPasswordOn(ctx: Ctx): Promise<boolean> {
+  return (await storedSetting(ctx, "clearNotificationsPasswordOn")) === "1";
+}
+
 // Owner/Manager session token, derived from the manager password
 // hash like branch sessions: creating or changing the real manager
 // password ends old (and demo) manager sessions. Completely
@@ -1844,11 +2013,21 @@ const SECURITY_ROLE_LABELS: Record<SecurityRole, string> = {
 };
 const LOGIN_MAX_FAILURES = 5;
 const LOGIN_LOCK_MINUTES = 15;
+// Sab andar rehte hain (owner order 2026-12-20): Branch,
+// Owner/Manager, Accounts, Store Keeper — chaaron ki koi
+// muddat nahi. Ek dafa andar ho jayein to andar hi rehte
+// hain — POS band karke dobara kholo, computer/phone band
+// karke dobara kholo, naya wala daalo, phir bhi wahi khula
+// milta hai, poora saal bhi bahar nahi hota. Sirf Logout
+// dabane par bahar hota hai (manager ka password badalna
+// ya Active Sessions se band karna bhi bahar karta hai,
+// woh manager ka apna faisla hai; Auto-Lock Never par hai
+// jab tak manager khud waqt na chune).
 const SESSION_TTL_MS: Record<SecurityRole, number> = {
-  manager: 12 * 60 * 60 * 1000,
-  accounts: 12 * 60 * 60 * 1000,
-  store: 12 * 60 * 60 * 1000,
-  branch: 30 * 24 * 60 * 60 * 1000,
+  manager: 100 * 365 * 24 * 60 * 60 * 1000,
+  accounts: 100 * 365 * 24 * 60 * 60 * 1000,
+  store: 100 * 365 * 24 * 60 * 60 * 1000,
+  branch: 100 * 365 * 24 * 60 * 60 * 1000,
 };
 
 async function logSecurityEvent(
@@ -1921,8 +2100,13 @@ async function saveSecuritySetting(
 // (the starting setting, so checking is never interrupted
 // until the manager chooses a time in Security).
 async function managerAutoLockMinutes(ctx: Ctx): Promise<number> {
-  const raw = Number(await securitySetting(ctx, "autoLockMinutes"));
-  return [1, 5, 15, 30].includes(raw) ? raw : 0;
+  // Khud bahar kabhi nahi (owner order 2026-12-20: "aisi
+  // bandish lagao ke naya wala chal raha ho phir bhi khud
+  // bahar na ho, jo bhi ho jaye") — Auto-Lock hamesha
+  // Never hai, waqt guzarne par bhi koi bahar nahi hota.
+  // Sirf khud Logout dabane par bahar hota hai.
+  void ctx;
+  return 0;
 }
 
 async function managerTwoFactorEnabled(ctx: Ctx): Promise<boolean> {
@@ -2072,10 +2256,18 @@ async function createAuthSession(
   return token;
 }
 
-// The live session behind a token, or null. Revoked and
-// expired sessions are dead; an idle Owner/Manager session
-// past the auto-lock time is ended here on the server, so
-// polling alone never keeps it alive — only real user touch
+// The live session behind a token, or null. Revoked
+// sessions are dead; no session expires by time (owner
+// order 2026-12-20): Branch, Owner/Manager, Accounts and
+// Store Keeper all stay logged in until Logout is pressed
+// (or the manager changes the password / ends the session
+// in Active Sessions). An old session saved with the old
+// 12-hour / 30-day expiry is renewed far into the future
+// the first time it is used, so time alone can never throw
+// anyone out. An idle Owner/Manager session past a
+// manager-chosen auto-lock time is ended here on the
+// server (Auto-Lock starts at Never), so polling alone
+// never keeps it alive — only real user touch
 // (touchManagerSession) moves last_active_at.
 async function findAuthSession(
   ctx: Ctx,
@@ -2096,7 +2288,9 @@ async function findAuthSession(
   const row = rows[0];
   if (!row || row.revokedAt) return null;
   const now = new Date();
-  if (row.expiresAt.getTime() <= now.getTime()) return null;
+  // Waqt ki wajah se koi bahar nahi hota (chaaron role):
+  // muddat guzar bhi gayi ho to session zinda hai, neeche
+  // muddat hamesha aagay barha di jati hai.
   if (row.role === "manager") {
     const autoLock = await managerAutoLockMinutes(ctx);
     if (
@@ -2116,12 +2310,25 @@ async function findAuthSession(
       return null;
     }
   }
-  if (now.getTime() - row.lastSeenAt.getTime() > 60000) {
+  // Har session ki muddat hamesha aagay barha do (purani
+  // 12 ghante / 30 din wali bhi): koi kabhi waqt ki wajah
+  // se bahar nahi hoga, sirf Logout par hoga.
+  const roleTtl =
+    SESSION_TTL_MS[row.role as SecurityRole] ?? SESSION_TTL_MS.branch;
+  const renewUntil =
+    row.expiresAt.getTime() < now.getTime() + roleTtl / 2
+      ? new Date(now.getTime() + roleTtl)
+      : null;
+  if (now.getTime() - row.lastSeenAt.getTime() > 60000 || renewUntil) {
     await db
       .update(schema.authSessions)
-      .set({ lastSeenAt: now })
+      .set({
+        lastSeenAt: now,
+        ...(renewUntil ? { expiresAt: renewUntil } : {}),
+      })
       .where(eq(schema.authSessions.id, row.id));
     row.lastSeenAt = now;
+    if (renewUntil) row.expiresAt = renewUntil;
   }
   return row;
 }
@@ -4808,8 +5015,13 @@ const STARTER: { category: string; items: [string, number][] }[] = [
 // gayab nahi hota. OFF means the old online-only behaviour.
 // Backup also lives only in Owner/Manager: one file with the
 // whole system data, and Restore brings that file back.
-async function offlineModeEnabled(ctx: Ctx): Promise<boolean> {
-  return (await storedSetting(ctx, "offlineMode")) !== "0";
+async function offlineModeEnabled(_ctx: Ctx): Promise<boolean> {
+  // Offline Mode hamesha ON, band (locked) — owner order
+  // 2026-12-20: "ye setting hil jati hai, is ko band kar
+  // do ... meri ijazat ke baghair na khule na badle".
+  // Purani save shuda "0" bhi ab ON hi parhi jati hai;
+  // server, phone aur computer teeno par hamesha ON.
+  return true;
 }
 
 // Punching payment methods (owner rule 2026-12-17): On Account and
@@ -4917,9 +5129,23 @@ async function loadNotificationSettings(
 ): Promise<NotificationSettings> {
   const raw = await storedSetting(ctx, "notificationSettingsJson");
   if (!raw) return structuredClone(DEFAULT_NOTIFICATION_SETTINGS);
+  // Settings band (owner order 2026-12-20, poora recheck):
+  // har khabar ki qism alag parhi jati hai — nayi qism add ho
+  // ya ek hisa kharab ho to sirf wahi starting wala aata hai,
+  // baaki save shuda Push/Email waisay hi rehte hain, poori
+  // setting kabhi wapas nahi jati. Phone + computer dono.
   try {
-    const parsed = notificationSettingsSchema.safeParse(JSON.parse(raw));
-    if (parsed.success) return parsed.data;
+    const stored = JSON.parse(raw) as Record<string, unknown>;
+    if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+      const merged = structuredClone(DEFAULT_NOTIFICATION_SETTINGS);
+      for (const kind of Object.keys(
+        DEFAULT_NOTIFICATION_SETTINGS,
+      ) as (keyof NotificationSettings)[]) {
+        const channel = notificationChannelSchema.safeParse(stored[kind]);
+        if (channel.success) merged[kind] = channel.data;
+      }
+      return merged;
+    }
   } catch {
     /* unreadable saved value falls back to the starting set */
   }
@@ -6826,6 +7052,66 @@ export const Actions = {
     },
   }),
 
+  getBranchTileSettings: defineAction({
+    description:
+      "Loads the logged-in branch's home options setting: which of the 16 branch home options the Owner / Manager has hidden on that branch's home screen. The branch only reads it; the setting itself lives in Owner / Manager > Branch Settings.",
+    request: z.object({ ...branchAuth }),
+    response: z.object({ settings: branchTileSettingsSchema }),
+    async handler(ctx, args) {
+      const branch = await requireBranch(ctx, args.branchCode, args.token);
+      return { settings: await loadBranchTileSettings(ctx, branch) };
+    },
+  }),
+
+  // Branch Settings, Owner / Manager only (owner order
+  // 2026-12-20: "ye branch setting jab banaoge na owner walay
+  // section mein ek option rakho udhar Branch Settings").
+  // Manager har branch chun kar us branch ke dabon ki setting
+  // karta hai; branch login se ye setting nahi badalti.
+  getManagerBranchTileSettings: defineAction({
+    description:
+      "Owner / Manager > Branch Settings: loads one chosen branch's home options setting — which of its 16 branch home options show and which stay hidden on that branch's home screen.",
+    request: z.object({
+      ...managerAuth,
+      branchCode: z.string().trim().min(1).max(10),
+    }),
+    response: z.object({ settings: branchTileSettingsSchema }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      const branch = await findBranch(ctx, args.branchCode);
+      return { settings: await loadBranchTileSettings(ctx, branch) };
+    },
+  }),
+
+  saveManagerBranchTileSettings: defineAction({
+    description:
+      "Owner / Manager > Branch Settings: saves one chosen branch's home options setting (which of its 16 branch home options show or stay hidden); only that branch is affected and the setting stays saved when reopened. Pickup Dashboard starts OFF on every branch (owner order 2026-12-20: closed from the branch page and its work closed too, setting saved here) — turning it ON here brings the tile and its work back for that branch.",
+    request: z.object({
+      ...managerAuth,
+      branchCode: z.string().trim().min(1).max(10),
+      settings: branchTileSettingsSchema,
+    }),
+    response: z.object({ settings: branchTileSettingsSchema }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      const branch = await findBranch(ctx, args.branchCode);
+      const settings = cleanBranchTileSettings(args.settings, true);
+      const db = ctx.db<typeof schema>();
+      await db
+        .insert(schema.settings)
+        .values({
+          key: `branchTiles:${branch.code}`,
+          value: JSON.stringify(settings),
+        })
+        .onConflictDoUpdate({
+          target: schema.settings.key,
+          set: { value: JSON.stringify(settings) },
+        });
+      ctx.invalidateQueries();
+      return { settings };
+    },
+  }),
+
   getState: defineAction({
     description:
       "Loads categories, menu items, shop settings and the Manager-controlled punching payment methods (ON methods show on the payment screen; On Account and Other are deleted) for the punching screen.",
@@ -6878,216 +7164,32 @@ export const Actions = {
 
   seedStarter: defineAction({
     description:
-      "Loads the original Lofty website menu with exact prices once per menu version; the v5 check puts every BD 0.800 donut in Special Donuts and every BD 0.700 donut in Regular Donuts, in place, without wiping bills or other edits; v6 adds the Cold Drink section with Water BD 0.100 to the shared menu (every branch) once — after that the manager can edit, hide or delete it in Menu like any item.",
+      "Loads the original Lofty menu (149 items, exact prices) only into an empty system, once. Poori update band hai (owner order 2026-12-20): a menu that already exists is never touched again — no item moves section, no price goes back, nothing un-hides, on phone or computer, however often the POS opens or updates. Manager edits in Menu stay exactly as saved.",
     request: z.object({}),
     response: z.object({ seeded: z.boolean() }),
     async handler(ctx) {
       const db = ctx.db<typeof schema>();
-      // v2 (2026-12-16): separate Donut Boxes category removed — regular
-      // boxes now live in Regular Donuts, special boxes in Special Donuts.
-      // v3 (2026-12-16): special donuts re-counted across every website
-      // section (Special + Top Selling + Donut Boxes) and shown first in
-      // Special Donuts so the full count is visible at once; Regular holds
-      // only the website's regular donuts and regular boxes.
-      // v4 (2026-12-16): full donut recount of every website section
-      // (54 donut items, no Pizza donut; Pistachio Ring BD 0.700 in
-      // Regular).
-      // v5 (2026-12-16, owner rule): every BD 0.800 donut single goes
-      // in Special Donuts, every BD 0.700 single in Regular Donuts —
-      // Kunafa Donut, Red Velvet, Maybe Nut and BlueBerry Velvet move
-      // from Regular to Special. Special = 15 rows, Regular = 18
-      // rows, Signature Long stays its own section, and the Punch
-      // screen's All Donuts option is removed. Existing menus are
-      // fixed in place: rows in the wrong one of the three donut
-      // sections are moved (duplicates removed), missing rows are
-      // re-added, single prices are set back to BD 0.700 / 0.800 so
-      // the rule shows on screen, and bills/other edits are kept.
-      // v6 (2026-12-17, owner order): Cold Drink section with
-      // Water BD 0.100 added to the shared menu — sab branches
-      // mein. One-time: after this the manager owns the item
-      // (edit / hide / delete in Menu stays respected).
-      const MENU_VERSION =
-        "website-2026-12-17-v6-cold-drink-water-100";
-      const flag = await db
-        .select()
-        .from(schema.settings)
-        .where(eq(schema.settings.key, "menuVersion"))
-        .limit(1);
-      if (flag[0]?.value === MENU_VERSION) return { seeded: false };
-      const existingItems = await db.select().from(schema.items);
-      if (existingItems.length === 0) {
-        await db.delete(schema.categories);
-        let catSort = 0;
-        for (const group of STARTER) {
-          const [cat] = await db
-            .insert(schema.categories)
-            .values({ name: group.category, sort: catSort++ })
-            .returning();
-          if (!cat) continue;
-          // One bulk insert per category (small live server):
-          // 149 one-by-one inserts blocked the first login.
-          if (group.items.length > 0)
-            await db.insert(schema.items).values(
-              group.items.map(([name, priceFils], itemSort) => ({
-                categoryId: cat.id,
-                name,
-                priceFils,
-                active: 1,
-                sort: itemSort,
-              })),
-            );
-        }
-      } else {
-        // Fix only the three donut categories in place (v5 rule:
-        // BD 0.800 singles in Special, BD 0.700 singles in Regular).
-        const cats = await db.select().from(schema.categories);
-        const catByName = new Map(cats.map((c) => [c.name, c]));
-        const donutGroups = STARTER.slice(0, 3);
-        for (let gi = 0; gi < donutGroups.length; gi++) {
-          const group = donutGroups[gi];
-          if (!group || catByName.has(group.category)) continue;
-          const [created] = await db
-            .insert(schema.categories)
-            .values({ name: group.category, sort: gi })
-            .returning();
-          if (created) catByName.set(group.category, created);
-        }
-        const homeOfName = new Map<string, string>();
-        for (const group of donutGroups) {
-          for (const [name] of group.items) {
-            homeOfName.set(name, group.category);
-          }
-        }
-        // Move every donut row into its home section; a second copy of
-        // the same donut is removed so no donut shows twice.
-        const rows = await db.select().from(schema.items);
-        const seenHome = new Set<string>();
-        for (const row of rows) {
-          const home = homeOfName.get(row.name);
-          if (!home) continue;
-          const homeCat = catByName.get(home);
-          if (!homeCat) continue;
-          if (row.categoryId === homeCat.id) {
-            if (seenHome.has(row.name)) {
-              await db
-                .delete(schema.items)
-                .where(eq(schema.items.id, row.id));
-            } else {
-              seenHome.add(row.name);
-            }
-            continue;
-          }
-          if (seenHome.has(row.name)) {
-            await db.delete(schema.items).where(eq(schema.items.id, row.id));
-          } else {
-            await db
-              .update(schema.items)
-              .set({ categoryId: homeCat.id, active: 1 })
-              .where(eq(schema.items.id, row.id));
-            row.categoryId = homeCat.id;
-            seenHome.add(row.name);
-          }
-        }
-        // Every donut row present, in order. Single prices go back to
-        // BD 0.700 / 0.800 so the section rule shows on screen; box
-        // and Signature prices keep any shop edit.
-        const freshRows = await db.select().from(schema.items);
-        for (const group of donutGroups) {
-          const cat = catByName.get(group.category);
-          if (!cat) continue;
-          for (let ii = 0; ii < group.items.length; ii++) {
-            const entry = group.items[ii];
-            if (!entry) continue;
-            const [name, priceFils] = entry;
-            const inTarget = freshRows.find(
-              (r) => r.name === name && r.categoryId === cat.id,
-            );
-            if (inTarget) {
-              await db
-                .update(schema.items)
-                .set({
-                  sort: ii,
-                  active: 1,
-                  priceFils:
-                    priceFils === 700 || priceFils === 800
-                      ? priceFils
-                      : inTarget.priceFils,
-                })
-                .where(eq(schema.items.id, inTarget.id));
-            } else {
-              await db.insert(schema.items).values({
-                categoryId: cat.id,
-                name,
-                priceFils,
-                active: 1,
-                sort: ii,
-              });
-            }
-          }
-        }
-        // v6: Cold Drink section + Water BD 0.100, one time.
-        // The shared menu means every branch gets it. Section
-        // sits right after Fresh Juice with the other drinks.
-        let coldDrink = catByName.get("Cold Drink");
-        if (!coldDrink) {
-          const freshJuice = catByName.get("Fresh Juice");
-          let sort = cats.length;
-          if (freshJuice) {
-            sort = freshJuice.sort + 1;
-            for (const c of cats) {
-              if (c.sort >= sort) {
-                await db
-                  .update(schema.categories)
-                  .set({ sort: c.sort + 1 })
-                  .where(eq(schema.categories.id, c.id));
-              }
-            }
-          }
-          const [created] = await db
-            .insert(schema.categories)
-            .values({ name: "Cold Drink", sort })
-            .returning();
-          coldDrink = created;
-          if (coldDrink) catByName.set("Cold Drink", coldDrink);
-        }
-        if (coldDrink) {
-          const rowsNow = await db.select().from(schema.items);
-          const waters = rowsNow.filter(
-            (r) => r.name.trim().toLowerCase() === "water",
-          );
-          const inColdDrink = waters.find(
-            (r) => r.categoryId === coldDrink.id,
-          );
-          if (inColdDrink) {
-            await db
-              .update(schema.items)
-              .set({ priceFils: 100, active: 1 })
-              .where(eq(schema.items.id, inColdDrink.id));
-          } else if (waters[0]) {
-            // A Water already on the menu moves into Cold Drink
-            // at the owner's price — never two Waters punching.
-            await db
-              .update(schema.items)
-              .set({ categoryId: coldDrink.id, priceFils: 100, active: 1, sort: 0 })
-              .where(eq(schema.items.id, waters[0].id));
-          } else {
-            await db.insert(schema.items).values({
-              categoryId: coldDrink.id,
-              name: "Water",
-              priceFils: 100,
+      const existingItems = await db.select().from(schema.items).limit(1);
+      // Menu pehle se hai: kuch nahi hilta, kabhi nahi.
+      if (existingItems.length > 0) return { seeded: false };
+      let catSort = 0;
+      for (const group of STARTER) {
+        const [cat] = await db
+          .insert(schema.categories)
+          .values({ name: group.category, sort: catSort++ })
+          .returning();
+        if (!cat) continue;
+        if (group.items.length > 0)
+          await db.insert(schema.items).values(
+            group.items.map(([name, priceFils], itemSort) => ({
+              categoryId: cat.id,
+              name,
+              priceFils,
               active: 1,
-              sort: 0,
-            });
-          }
-        }
+              sort: itemSort,
+            })),
+          );
       }
-      await db
-        .insert(schema.settings)
-        .values({ key: "menuVersion", value: MENU_VERSION })
-        .onConflictDoUpdate({
-          target: schema.settings.key,
-          set: { value: MENU_VERSION },
-        });
       ctx.invalidateQueries();
       return { seeded: true };
     },
@@ -7908,10 +8010,11 @@ export const Actions = {
   // list by itself and nothing can go stale or double.
   listManagerNotifications: defineAction({
     description:
-      "Notifications bell with badge count in Owner/Manager, Finance/Accounts and Store Keeper (never a branch): each section gets its own related notifications — Manager: Cash Out short/over waiting, Void Bill / Cancel Order waiting for the manager code, Daily Inventory sent, Daily Inventory edited, Received Inventory, low stock, Purchase Required, refunds still to pay, supplier balance due, void/cancelled bills today, running orders, waste, expenses, staff check-in not marked, and Daily/Weekly backup notification when the full day/week data is collected; Accounts: finance notifications including the Daily/Weekly backup-complete notification (backup controls stay manager-only); Store Keeper: store notifications only (Daily Inventory sent, Daily Inventory edited, Received Inventory, stock sent waiting, low stock, Purchase Required, waste). Each notification names the section it opens on tap. Download is in the list; clearing needs the Clear Notifications password (clearManagerNotifications; set in Owner/Manager My Account, manager password until a separate one is set).",
+      "Notifications bell with badge count in Owner/Manager, Finance/Accounts and Store Keeper (never a branch): each section gets its own related notifications — Manager: Cash Out short/over waiting, Void Bill / Cancel Order waiting for the manager code, Daily Inventory sent, Daily Inventory edited, Received Inventory, low stock, Purchase Required, refunds still to pay, supplier balance due, void/cancelled bills today, running orders, waste, expenses, staff check-in not marked, and Daily/Weekly backup notification when the full day/week data is collected; Accounts: finance notifications including the Daily/Weekly backup-complete notification (backup controls stay manager-only); Store Keeper: store notifications only (Daily Inventory sent, Daily Inventory edited, Received Inventory, stock sent waiting, low stock, Purchase Required, waste). Each notification names the section it opens on tap. Download is in the list; clearing asks the Clear Notifications password only when that password is switched ON in Notification Settings (default OFF, owner order 2026-12-20; password set in Owner/Manager My Account, manager password until a separate one is set).",
     request: z.object({ token: z.string().trim().min(1).max(200) }),
     response: z.object({
       role: z.enum(["manager", "accounts", "store"]),
+      clearPasswordOn: z.boolean(),
       total: z.number(),
       urgentCount: z.number(),
       generatedAt: z.string(),
@@ -7941,6 +8044,7 @@ export const Actions = {
       );
       return {
         role,
+        clearPasswordOn: await clearNotificationsPasswordOn(ctx),
         total: notifications.length,
         urgentCount: notifications.filter((n) => n.priority === "urgent")
           .length,
@@ -7963,10 +8067,10 @@ export const Actions = {
   // bell list se notification hat-ti hai.
   clearManagerNotifications: defineAction({
     description:
-      "Clears the current notifications list for the caller's section (Owner/Manager, Finance/Accounts or Store Keeper) after download — the Clear Notifications password is required in every section (set or changed by the manager in Owner/Manager My Account, Clear Notifications Password; until a separate password is set there, the manager password works, demo lofty-manager until the real manager login is set), and a wrong password clears nothing. Only that section's current notifications clear; new ones still arrive. Branch logins cannot clear notifications.",
+      "Clears the current notifications list for the caller's section (Owner/Manager, Finance/Accounts or Store Keeper) after download. The Clear Notifications password is asked only when it is switched ON in Notification Settings (default OFF — owner order 2026-12-20, password box removed); when ON, the password set in Owner/Manager My Account, Clear Notifications Password is required (manager password until a separate one is set) and a wrong password clears nothing. Only that section's current notifications clear; new ones still arrive. Branch logins cannot clear notifications.",
     request: z.object({
       token: z.string().trim().min(1).max(200),
-      managerPassword: z.string().trim().min(1).max(60),
+      managerPassword: z.string().trim().max(60).optional().default(""),
     }),
     response: z.object({
       ok: z.boolean(),
@@ -7977,6 +8081,7 @@ export const Actions = {
       const role = await notificationRoleOf(ctx, args.token);
       if (!role) throw new Error("Login has expired. Log in again.");
       if (
+        (await clearNotificationsPasswordOn(ctx)) &&
         !(await checkClearNotificationsPassword(ctx, args.managerPassword))
       ) {
         await logSecurityEvent(ctx, {
@@ -8004,6 +8109,33 @@ export const Actions = {
         detail: `${SECURITY_ROLE_LABELS[role]} section · ${current.length} notification${current.length === 1 ? "" : "s"} cleared.`,
       });
       return { ok: true, role, clearedCount: current.length };
+    },
+  }),
+
+  setClearNotificationsPasswordOn: defineAction({
+    description:
+      "Owner/Manager only: switches the Clear Notifications password ON or OFF from Notification Settings (the gear on the Notifications page). OFF (the default) clears notifications without a password; ON makes Clear Notifications ask the Clear Notifications password set in My Account. Accounts and Store Keeper see the state but cannot change it.",
+    request: z.object({
+      token: z.string().trim().min(1).max(200),
+      on: z.boolean(),
+    }),
+    response: z.object({ ok: z.boolean(), clearPasswordOn: z.boolean() }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      await saveSetting(
+        ctx,
+        "clearNotificationsPasswordOn",
+        args.on ? "1" : "0",
+      );
+      await logSecurityEvent(ctx, {
+        kind: "code_changed",
+        role: "manager",
+        title: `Clear Notifications password switched ${args.on ? "ON" : "OFF"}`,
+        detail: args.on
+          ? "Clear Notifications now asks the password."
+          : "Clear Notifications now clears without a password.",
+      });
+      return { ok: true, clearPasswordOn: args.on };
     },
   }),
 
@@ -8515,6 +8647,146 @@ export const Actions = {
         byBill.set(line.billId, list);
       }
       return { orders: rows.map((r) => toBill(r, byBill.get(r.id) ?? [])) };
+    },
+  }),
+
+  listPickupOrders: defineAction({
+    description:
+      "Pickup Dashboard for the logged-in branch (owner order 2026-12-19; turned OFF on every branch home screen and its work closed too by owner order 2026-12-20 — it only opens again when Owner/Manager turns Pickup Dashboard ON for that branch in Branch Settings, where its setting stays saved; while off this refuses): every paid Pickup Order and Car Pickup bill of this branch with its bill number, items, amount, payment method and time, and where it stands at the counter — waiting, ready or picked_up. A Pickup bill appears here the moment it is punched and paid; Running (unpaid) orders join only after they settle, and Sit & Eat / Home Delivery / void bills never appear. Orders clear from this branch screen under the same rule as Branch Bills: only after Cash Out is done AND the morning 1:00 AM Bahrain time has come — an order still waiting or ready never clears, so nothing waiting for a customer can disappear. Nothing is deleted; the bills stay in history and reports.",
+    request: z.object({ ...branchAuth }),
+    response: z.object({
+      orders: z.array(pickupOrderSchema),
+      waitingCount: z.number(),
+      readyCount: z.number(),
+      pickedUpCount: z.number(),
+    }),
+    async handler(ctx, args) {
+      const branch = await requireBranch(ctx, args.branchCode, args.token);
+      await requirePickupDashboardOn(ctx, branch);
+      const db = ctx.db<typeof schema>();
+      const allRows = await db
+        .select()
+        .from(schema.bills)
+        .where(
+          and(
+            eq(schema.bills.branchCode, branch.code),
+            ne(schema.bills.status, "open"),
+            ne(schema.bills.status, "cancelled"),
+          ),
+        )
+        .orderBy(desc(schema.bills.id));
+      const hiddenUntilMs = await branchBillsHiddenUntilMs(
+        ctx,
+        branch,
+        allRows,
+      );
+      const rows = allRows
+        .filter(
+          (r) =>
+            r.status === "paid" &&
+            (PICKUP_ORDER_TYPES as readonly string[]).includes(r.orderType) &&
+            // Picked-up orders clear with the shift's bills
+            // (Cash Out + 1:00 AM, same as Branch Bills); an
+            // order still waiting or ready stays until the
+            // customer takes it, however old it is.
+            (r.pickupStatus !== "picked_up" ||
+              (r.closedAt ?? r.createdAt).getTime() > hiddenUntilMs),
+        )
+        .slice(0, 200);
+      const lines = await db.select().from(schema.billLines);
+      const byBill = new Map<number, LineRow[]>();
+      for (const line of lines) {
+        const list = byBill.get(line.billId) ?? [];
+        list.push(line);
+        byBill.set(line.billId, list);
+      }
+      const orders = rows.map((r) => toPickupOrder(r, byBill.get(r.id) ?? []));
+      return {
+        orders,
+        waitingCount: orders.filter((o) => o.pickupStatus === "waiting")
+          .length,
+        readyCount: orders.filter((o) => o.pickupStatus === "ready").length,
+        pickedUpCount: orders.filter((o) => o.pickupStatus === "picked_up")
+          .length,
+      };
+    },
+  }),
+
+  setPickupStatus: defineAction({
+    description:
+      "Pickup Dashboard step for the logged-in branch (refused while Pickup Dashboard is turned off for the branch in Owner/Manager > Branch Settings — owner order 2026-12-20, its work is closed too, setting stays saved there): marks one paid Pickup / Car Pickup bill Ready (the order is made and waiting at the counter) or Picked Up (the customer took it). Picked Up can be marked straight from Waiting when the customer is already there. The step and its time save on the bill itself, so every screen and a later login see the same state. Only this branch's own paid pickup bills can be marked — another branch's bill, a Sit & Eat / Home Delivery bill, an unpaid Running order or a void bill is refused, and marking the same step twice keeps the first time.",
+    request: z.object({
+      ...branchAuth,
+      id: z.number().int().min(1),
+      status: z.enum(["ready", "picked_up"]),
+    }),
+    response: z.object({
+      ok: z.literal(true),
+      id: z.number(),
+      pickupStatus: z.enum(["waiting", "ready", "picked_up"]),
+    }),
+    async handler(
+      ctx,
+      args,
+    ): Promise<{
+      ok: true;
+      id: number;
+      pickupStatus: "waiting" | "ready" | "picked_up";
+    }> {
+      const branch = await requireBranch(ctx, args.branchCode, args.token);
+      await requirePickupDashboardOn(ctx, branch);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.bills)
+        .where(
+          and(
+            eq(schema.bills.id, args.id),
+            eq(schema.bills.branchCode, branch.code),
+          ),
+        )
+        .limit(1);
+      const bill = rows[0];
+      if (
+        !bill ||
+        bill.status !== "paid" ||
+        !(PICKUP_ORDER_TYPES as readonly string[]).includes(bill.orderType)
+      ) {
+        throw new Error(
+          "This order is not a paid pickup order of this branch. Refresh the Pickup Dashboard.",
+        );
+      }
+      const now = new Date();
+      // Same step twice (double tap / offline sync replay)
+      // keeps the first stamp; a step never moves backwards.
+      if (args.status === "ready" && bill.pickupStatus === "") {
+        await db
+          .update(schema.bills)
+          .set({ pickupStatus: "ready", pickupReadyAt: now })
+          .where(eq(schema.bills.id, bill.id));
+        ctx.invalidateQueries();
+        return { ok: true, id: bill.id, pickupStatus: "ready" };
+      }
+      if (args.status === "picked_up" && bill.pickupStatus !== "picked_up") {
+        await db
+          .update(schema.bills)
+          .set({
+            pickupStatus: "picked_up",
+            pickupReadyAt: bill.pickupReadyAt ?? now,
+            pickupDoneAt: now,
+          })
+          .where(eq(schema.bills.id, bill.id));
+        ctx.invalidateQueries();
+        return { ok: true, id: bill.id, pickupStatus: "picked_up" };
+      }
+      return {
+        ok: true,
+        id: bill.id,
+        pickupStatus:
+          bill.pickupStatus === "ready" || bill.pickupStatus === "picked_up"
+            ? bill.pickupStatus
+            : "waiting",
+      };
     },
   }),
 
@@ -15374,9 +15646,7 @@ export const Actions = {
             e.kind === "login_failed" &&
             e.createdAt.getTime() >= todayStart,
         ).length,
-        activeSessions: sessions.filter(
-          (s) => !s.revokedAt && s.expiresAt.getTime() > now,
-        ).length,
+        activeSessions: sessions.filter((s) => !s.revokedAt).length,
         demo: {
           manager: (await storedManagerPasswordHash(ctx)) === null,
           accounts: (await storedAccountsPasswordHash(ctx)) === null,
@@ -15475,9 +15745,8 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const branches = await loadBranches(ctx);
       const current = await findAuthSession(ctx, args.token);
-      const now = Date.now();
       const rows = (await db.select().from(schema.authSessions))
-        .filter((s) => !s.revokedAt && s.expiresAt.getTime() > now)
+        .filter((s) => !s.revokedAt)
         .sort((a, b) => b.lastSeenAt.getTime() - a.lastSeenAt.getTime());
       return {
         sessions: rows.map((s) => ({
@@ -15561,7 +15830,7 @@ export const Actions = {
 
   setSecurityAutoLock: defineAction({
     description:
-      "Owner/Manager Settings > Security > Auto-Lock: how long the Owner/Manager session can sit unused before it locks and login is required again — 1, 5, 15 or 30 minutes, or Never (0). The current manager password is required. Enforced on the server from the last real user touch, never from dashboard polling. Manager only.",
+      "Owner/Manager Settings > Security > Auto-Lock is locked on Never (owner order 2026-12-20): the Owner/Manager stays logged in until Logout is pressed — no time is ever saved and nobody is put out by time passing, on phone or computer. The current manager password is required to save. Manager only.",
     request: z.object({
       ...managerAuth,
       minutes: z.union([
@@ -15584,11 +15853,11 @@ export const Actions = {
           "Current manager password is wrong. Auto-Lock was not changed.",
         );
       }
-      await saveSecuritySetting(
-        ctx,
-        "autoLockMinutes",
-        args.minutes === 0 ? "" : String(args.minutes),
-      );
+      // Band (locked) Never: koi waqt kabhi save nahi hota —
+      // jo bhi chuna jaye, Auto-Lock Never hi rehta hai aur
+      // setting hilti nahi (owner order 2026-12-20).
+      void args.minutes;
+      await saveSecuritySetting(ctx, "autoLockMinutes", "");
       // This device is in use right now: the new time counts
       // from here, so choosing 1 minute never locks instantly.
       const current = await findAuthSession(ctx, args.token);
@@ -15603,13 +15872,10 @@ export const Actions = {
         kind: "auto_lock_changed",
         role: "manager",
         title: "Auto-Lock changed",
-        detail:
-          args.minutes === 0
-            ? "Auto-Lock is now Never."
-            : `Auto-Lock is now ${args.minutes} minute${args.minutes === 1 ? "" : "s"}.`,
+        detail: "Auto-Lock is Never.",
       });
       ctx.invalidateQueries();
-      return { ok: true, autoLockMinutes: args.minutes };
+      return { ok: true, autoLockMinutes: 0 };
     },
   }),
 
@@ -16681,7 +16947,7 @@ export const Actions = {
 
   setOfflineMode: defineAction({
     description:
-      "Owner/Manager only: turns Offline Mode ON or OFF for every branch device. ON: with no internet, punching, bills and Cash In-Out save on the device and sync to the server / Manager when internet returns. The switch shows only in Owner/Manager, never in a branch.",
+      "Owner/Manager only: Offline Mode is locked ON (owner order 2026-12-20) — this never turns it OFF. With no internet, punching, bills and Cash In-Out save on the device and sync to the server / Manager when internet returns. It shows only in Owner/Manager, never in a branch.",
     request: z.object({
       token: z.string().max(200),
       enabled: z.boolean(),
@@ -16689,9 +16955,12 @@ export const Actions = {
     response: z.object({ offlineMode: z.boolean() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
-      await saveSetting(ctx, "offlineMode", args.enabled ? "1" : "0");
+      // Band (locked) ON: OFF ki koshish bhi ON hi save
+      // karti hai — setting kabhi nahi hilti.
+      void args.enabled;
+      await saveSetting(ctx, "offlineMode", "1");
       ctx.invalidateQueries();
-      return { offlineMode: args.enabled };
+      return { offlineMode: true };
     },
   }),
 

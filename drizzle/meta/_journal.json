@@ -393,6 +393,230 @@
       "when": 1797667376135,
       "tag": "0055_clear_all_demo_testing_fresh_zero",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "6",
+      "when": 1797669748767,
+      "tag": "0056_pickup_dashboard_and_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "6",
+      "when": 1797714573744,
+      "tag": "0057_photo_first_screen_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "6",
+      "when": 1797716096460,
+      "tag": "0058_cash_one_screen_fix_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "6",
+      "when": 1797717518145,
+      "tag": "0059_small_touch_pad_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "6",
+      "when": 1797721051203,
+      "tag": "0060_touch_pad_top_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "6",
+      "when": 1797722236381,
+      "tag": "0061_clean_bill_side_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "6",
+      "when": 1797722539075,
+      "tag": "0062_bill_one_screen_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "6",
+      "when": 1797722617406,
+      "tag": "0063_small_sync_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "6",
+      "when": 1797724531248,
+      "tag": "0064_item_price_full_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "6",
+      "when": 1797727032421,
+      "tag": "0065_photo_screen_fixed_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "6",
+      "when": 1797727300781,
+      "tag": "0066_first_screen_adjusted_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "6",
+      "when": 1797727992178,
+      "tag": "0067_pc_full_pic_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "6",
+      "when": 1797729627023,
+      "tag": "0068_swipe_to_soban_raja_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "6",
+      "when": 1797729921198,
+      "tag": "0069_no_refresh_text_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "6",
+      "when": 1797730545384,
+      "tag": "0070_login_compact_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "6",
+      "when": 1797731177607,
+      "tag": "0071_login_scroll_fix_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "6",
+      "when": 1797731594629,
+      "tag": "0072_donut_loading_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "6",
+      "when": 1797732804685,
+      "tag": "0073_login_photo_full_width_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "6",
+      "when": 1797733413023,
+      "tag": "0074_donut_refresh_everywhere_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "6",
+      "when": 1797734129780,
+      "tag": "0075_sync_label_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "6",
+      "when": 1797734555217,
+      "tag": "0076_dashboard_no_logo_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "6",
+      "when": 1797734786451,
+      "tag": "0077_cash_in_gate_logout_red_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "6",
+      "when": 1797735128276,
+      "tag": "0078_saved_online_removed_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "6",
+      "when": 1797735343651,
+      "tag": "0079_today_small_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "6",
+      "when": 1797735534338,
+      "tag": "0080_logout_smaller_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "6",
+      "when": 1797735807228,
+      "tag": "0081_logout_bottom_light_red_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "6",
+      "when": 1797736116989,
+      "tag": "0082_green_drawer_small_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "6",
+      "when": 1797736392936,
+      "tag": "0083_branch_stays_logged_in_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "6",
+      "when": 1797736983284,
+      "tag": "0084_owner_manager_first_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "6",
+      "when": 1797737280582,
+      "tag": "0085_branch_pc_pic_clear_testing_fresh_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "6",
+      "when": 1797737965143,
+      "tag": "0086_branch_pc_picture_preserve_all_data",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "6",
+      "when": 1797750873250,
+      "tag": "0087_clear_all_demo_testing_and_backups_fresh_zero",
+      "breakpoints": true
     }
   ]
 }

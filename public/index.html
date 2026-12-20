@@ -30,6 +30,18 @@
     <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon.png" />
     <title>Lofty POS</title>
+    <!-- Screen jhapke nahi (owner order 2026-12-20, video:
+         page taaza karne par screen jhapakti thi) — page
+         khulne se pehle hi peeche wahi rang jo screen ka hai:
+         login/pehli screen safed, branch ke andar gehra hara.
+         Beech mein safed khaali screen nahi aati. -->
+    <style>html{background:#ffffff}</style>
+    <script>
+      try {
+        if (localStorage.getItem("lofty-pos-branch-session"))
+          document.documentElement.style.background = "#062417";
+      } catch (e) {}
+    </script>
     <script>
       // Phone install fix (owner order 2026-12-18): capture the
       // browser install prompt the moment the page starts, before
@@ -56,7 +68,7 @@
         });
     </script>
     
-  <link rel="stylesheet" crossorigin href="./assets/index-zb5hw335.css"><script type="module" crossorigin src="./assets/index-qrpdg6k4.js"></script></head>
+  <link rel="stylesheet" crossorigin href="./assets/index-qye58jdr.css"><script type="module" crossorigin src="./assets/index-e5rdk9x7.js"></script></head>
   <body>
     <div
       data-generated-space-root=""
