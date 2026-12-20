@@ -1,0 +1,21 @@
+name: temp-unpack-v271
+on: push
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack v271 to repo root
+        run: |
+          set -e
+          unzip -q lofty-pos-live-v271.zip -d /tmp/pkg
+          find . -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+          cp -a /tmp/pkg/lofty-pos-live-v271/. .
+          rm -f lofty-pos-live-v271.zip .github/workflows/temp-v271.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Lofty POS v271 - demo cleared, one Cash In everywhere"
+          git push
