@@ -1,3 +1,97 @@
+v271 (2026-12-20): Demo clear, sab zero. Owner order:
+"Demo clear kr phly, pir link dal." Server par migration
+0088 saara demo/testing data saaf karti hai — bill, Cash
+In/Out, Cash Out summary, attendance, staff punch,
+expense, refund, waste, inventory sheet/receipt, purchase,
+backup, khabar/security record, branch hazri — sab zero,
+stock aur supplier balance bhi zero. Menu 149, categories
+18, catalog 71, login/code aur saari settings mehfooz.
+Har device (phone + computer) par naya wala pehli dafa
+khulte hi purani demo copy ek baar saaf hoti hai: pending
+queue (purane demo bill dobara sync ho kar wapas nahi
+aayenge), purane saved jawab, shift/sales/bill-number
+copy — login aur settings nahi hilti, marker ke baad phir
+kabhi kuch nahi mit-ta. Service worker v61. Check phone +
+computer: Manager Dashboard Daily Sales BD 0.000, Total
+Revenue BD 0.000, Total Orders 0, Running Orders 0,
+khabar 0, Sync par pending tadaad nahi; Branch Home par
+sirf Cash In + Logout khulay, Settled 0, Morning 0.
+Menu 149. Live link par kuch nahi daala — update tab hi
+hoga jab user kahega.
+
+v270 (2026-12-20): Ek Cash In har jagah. Owner shikayat:
+ek tab mein Salmabad Cash In kiya, Safari mein wohi
+dukaan dobara Cash In mang rahi thi. Asal wajah: server
+sust/jaag raha ho to saadhe teen second par Cash In sirf
+us device ki copy mein reh jata tha, server ko pata nahi
+chalta tha; doosri jagah purani band halat dikhti thi.
+Hal: (1) internet ho to Cash In server ke jawab tak
+rukta hai — "Cash In Successful" matlab server par save
+hai, sau jagah khulay tab bhi dobara nahi manga jata;
+bhejte hue doosre browser par chale jao tab bhi darkhwast
+peeche server tak jaati hai. Internet asal band ho to
+pehle ki tarah device par save hokar khud sync hota hai.
+(2) Login aur save shuda login dobara khulne par server
+ki asal Cash In halat pehli screen par aati hai — Safari,
+doosra phone/computer, manager khud dukaan mein aaye,
+khula dikhta hai. (3) Band screen har 5 second taaza
+halat laati hai, Cash In dabane par pehle server se pakka
+karta hai, aur gin-ti ke dauran doosri jagah Cash In ho
+jaye to dusri Cash In banti hi nahi, screen khuli ho
+jati hai. (4) Manager jahan jaye poora data: screen par
+wapas aate hi khuli screen ka data server se taaza ho
+jata hai — dukaan mein, apne mein, doosri jagah bhi;
+Manager apne login se sab branches ka, branch apni
+dukaan ka dekhti hai. Phone + computer check: Salmabad
+Cash In BD 20, bahar ja kar dobara login par Cash In
+band/halka aur baaki sab khula, computer par bhi wohi,
+Manager Cash In Details mein Salmabad BD 20 dikha.
+Menu 149. Live link par kuch nahi daala — update tab
+hi hoga jab user kahega.
+
+v269 (2026-12-20): 3 pending sync + khud Cash Out wala
+masla theek. Owner video: 3 bill pending, sale dashboard
+par 0, branch par Cash In roshan (khud Cash Out lagaa).
+Hal: (1) ruka hua bill/Cash In/Cash Out ab kabhi mitaya
+nahi jata aur shift band ho tab bhi khud sync ho kar
+system mein dikhta hai, manager ko review ki khabar
+jaati hai; manager login se bhi branch ki ruki cheezein
+khud chali jaati hain. (2) Cash Out khud kabhi nahi
+hota — manager haan de ya gin-ti barabar ho, sheet
+khulti hai aur Finish Cash Out dabane par hi save hota
+hai. (3) Jo sync ho woh dikhta hai: bill sync par
+upar likha aata hai, Cash Out sync par summary bill
+khulta hai. (4) Ek line ki cheezein tarteeb se jaati
+hain, nayi cheez ruki cheez se aage nahi nikalti;
+pending bill hon to shift khula dikhta hai, khud Cash
+Out wala dhoka nahi. Phone + computer check: Cash In,
+Glaze bill pending se khud sync, sale dashboard par
+BD 0.700, kam gin-ti par manager haan ke baad Finish
+Cash Out dabane par hi save, summary bill aaya.
+Menu 149. Live link par kuch nahi daala — update tab
+hi hoga jab user kahega.
+
+v268 (2026-12-20): Sync atka hua theek. Owner test:
+internet band karke bill banaye, internet on kiya to
+Pending sync 3 atka raha, Sync laal. Asal wajah: jo cheez
+ek dafa peeche se wapas aa jati thi woh khud dobara jaati
+hi nahi thi — sirf haath se Sync dabane par jaati thi;
+server jaag raha/sust ho to us ka jawab bhi wapas aayi
+cheez likh kar atka deta tha; Cash In ruk jaye to peeche
+walay bill bhi "Cash In first" par wapas aa kar atke rehte
+thay; aur phone internet on honay ka ishara kabhi kabhi
+deta hi nahi tha. Hal: ruki hui cheez khud dobara jaati
+hai (purani atki foran, nayi rukawat ke baad thodi dair
+ruk kar), server sust/band wala jawab rukawat nahi likha
+jata, ek line ki cheezein tarteeb se jaati hain (bill Cash
+In se aage nahi nikalta), internet wapas aanay ko har 10
+second khud dekhta hai, aur pehle se save Cash In ki nakal
+kitni bhi dair baad aaye saaf ho jati hai, do baar nahi
+ginti. Phone aur computer dono par check kiya: Cash In +
+Glaze BD 0.700 bill, pending saaf, Settled 1. Baaki sab
+waisa hi, menu 149. Live link par kuch nahi daala — update
+tab hi hoga jab user kahega.
+
 v267 (2026-12-20): Poora recheck, saari settings band
 (locked), keyboard bilkul proper. Jo galtiyaan mili woh
 theek ki: (1) internet band wali patti pehli screen par

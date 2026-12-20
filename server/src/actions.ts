@@ -1325,6 +1325,99 @@ async function requireCashInForEntry(
   throw new Error("Cash In first.");
 }
 
+// Ruki hui cheez khud jaye, sale kabhi na khoye (owner video
+// 2026-12-20: 3 Bill pending atke, Cash In dobara khula dikha
+// yani khud Cash Out jaisa laga, manager par sale zero —
+// "wtf is this", foran theek karo). Device queue wali entry
+// (clientRef + us ke asal waqt ki mohar, jo sirf sync replay
+// lagata hai) woh kaam hai jo branch par dabaa kar pehle hi
+// ho chuka tha. Server par shift band mile (Cash In wahan
+// pohanchi hi nahi, ya Cash Out pehle save ho gaya) to woh
+// bill/entry "Cash In first." par hamesha ke liye atki nahi
+// rehti aur sale gayab nahi hoti: woh save hoti hai, sale
+// dashboard par dikhti hai, aur manager ko review ki khabar
+// jaati hai. Seedha online dabana (mohar ke baghair) waisa
+// hi Cash In maangta hai — Cash In ke baghair koi option
+// nahi khulta, aur Cash Out sirf dabane par hota hai.
+function replayStampPlausible(
+  clientCreatedAt: string,
+  clientRef: string,
+): boolean {
+  if (!clientRef || !clientCreatedAt) return false;
+  const at = new Date(clientCreatedAt);
+  if (Number.isNaN(at.getTime())) return false;
+  const now = Date.now();
+  if (at.getTime() > now + 5 * 60 * 1000) return false;
+  if (at.getTime() < now - 31 * 24 * 60 * 60 * 1000) return false;
+  return true;
+}
+
+// Paisay wali line ka darwaza: shift khula ho (ya entry ke
+// waqt khula tha) to aam raasta; band mile lekin entry
+// device queue se aayi ho to save + manager review (false
+// wapas); seedha online ho to Cash In first.
+async function cashEntryGate(
+  ctx: Ctx,
+  branch: Branch,
+  clientCreatedAt: string,
+  clientRef: string,
+): Promise<boolean> {
+  if (await shiftIsOpen(ctx, branch)) return true;
+  if (
+    clientCreatedAt &&
+    (await shiftWasOpenAt(ctx, branch, clientDate(clientCreatedAt)))
+  )
+    return true;
+  if (replayStampPlausible(clientCreatedAt, clientRef)) return false;
+  throw new Error("Cash In first.");
+}
+
+async function logOfflineEntryReview(
+  ctx: Ctx,
+  branch: Branch,
+  title: string,
+  detail: string,
+): Promise<void> {
+  await logSecurityEvent(ctx, {
+    kind: "offline_bill_review",
+    role: "branch",
+    branchCode: branch.code,
+    title,
+    detail,
+  });
+}
+
+// Branch Logout ke baad purana token band ho jata hai, aur
+// device par Owner/Manager andar ho to ruki hui branch
+// cheezein manager token se bhi nahi jaati theen — pending
+// atka rehta tha, sale zero dikhti thi (owner video
+// 2026-12-20). Ab device queue wali paisay ki entry (mohar
+// wali) Owner/Manager login se bhi sync ho jati hai: manager
+// sab se oopar hai, aur ye sirf pehle se dabaa hua kaam
+// pohanchana hai. Seedha online branch kaam manager token
+// se nahi hota — woh branch login hi maangta hai. Accounts /
+// Store Keeper token yahan kabhi nahi chalta.
+async function requireBranchForCashReplay(
+  ctx: Ctx,
+  branchCode: string,
+  token: string,
+  clientCreatedAt: string,
+  clientRef: string,
+): Promise<Branch> {
+  try {
+    return await requireBranch(ctx, branchCode, token);
+  } catch (e) {
+    if (
+      replayStampPlausible(clientCreatedAt, clientRef) &&
+      (await managerAuthKind(ctx, token))
+    ) {
+      const branch = await findBranch(ctx, branchCode);
+      if (branch.active) return branch;
+    }
+    throw e;
+  }
+}
+
 // Worker PIN: Cash In needs the worker PIN, and every punching option
 // (Sit & Eat, Pickup, Car Pickup, Home Delivery, Advance Order, Punch)
 // asks for it on click. For now the PIN is 123 everywhere; only the
@@ -4614,6 +4707,12 @@ async function buildCashSummary(
   branch: Branch,
   counted: Denomination[],
   workerName: string,
+  // Device queue wala Cash Out dair se sync ho to summary
+  // sirf us Cash Out dabane ke waqt tak ka hisaab hai — us
+  // ke baad walay bill/paisay is summary mein nahi aate,
+  // warna purana Cash Out nayi shift ki sale bhi band kar
+  // deta tha (khud Cash Out jaisa lagta tha).
+  untilMs = 0,
 ): Promise<CashSummary> {
   const db = ctx.db<typeof schema>();
   const lastOutRows = await db
@@ -4641,12 +4740,18 @@ async function buildCashSummary(
   // older rows without closedAt fall back to when they were punched.
   const effectiveAt = (r: BillRow) => r.closedAt ?? r.createdAt;
   const todayRows = billRows.filter(
-    (r) => effectiveAt(r).getTime() > shiftStartMs,
+    (r) =>
+      effectiveAt(r).getTime() > shiftStartMs &&
+      (!untilMs || effectiveAt(r).getTime() <= untilMs),
   );
   const paid = todayRows.filter((r) => r.status === "paid");
   const voided = todayRows.filter((r) => r.status === "void");
   const cancelled = todayRows.filter((r) => r.status === "cancelled");
-  const open = billRows.filter((r) => r.status === "open");
+  const open = billRows.filter(
+    (r) =>
+      r.status === "open" &&
+      (!untilMs || r.createdAt.getTime() <= untilMs),
+  );
 
   const payMap = new Map<string, { count: number; totalFils: number }>();
   for (const name of SUMMARY_PAYMENTS) {
@@ -4669,7 +4774,9 @@ async function buildCashSummary(
     .where(eq(schema.cashMovements.branchCode, branch.code))
     .orderBy(asc(schema.cashMovements.id));
   const todayMovements = movements.filter(
-    (m) => m.createdAt.getTime() > shiftStartMs,
+    (m) =>
+      m.createdAt.getTime() > shiftStartMs &&
+      (!untilMs || m.createdAt.getTime() <= untilMs),
   );
   const cashInEntries = todayMovements
     .filter((m) => m.kind === "in")
@@ -5786,6 +5893,7 @@ async function buildNotifications(
       "logout_all",
       "session_locked",
       "cashout_offline_review",
+      "offline_bill_review",
     ]);
     const eventRows = await db
       .select()
@@ -6444,7 +6552,12 @@ async function punchBill(ctx: Ctx, branch: Branch, args: PunchBillArgs) {
       return billWithLines(ctx, existing[0].id);
     }
   }
-  await requireCashInForEntry(ctx, branch, args.clientCreatedAt);
+  const gateOpen = await cashEntryGate(
+    ctx,
+    branch,
+    args.clientCreatedAt,
+    args.clientRef,
+  );
   const subtotalFils = args.lines.reduce(
     (sum, l) => sum + l.priceFils * l.qty,
     0,
@@ -6514,6 +6627,18 @@ async function punchBill(ctx: Ctx, branch: Branch, args: PunchBillArgs) {
   const bill = billRows[0];
   if (!bill) throw new Error("Bill could not be saved. Try again.");
   await snapshotIngredientUsage(ctx, bill.id, branch.code);
+  if (!gateOpen) {
+    // Shift band mila lekin bill device par pehle hi punch
+    // ho chuka tha: sale save, dashboard par dikhegi,
+    // manager ko review ki khabar — pending atka nahi,
+    // sale gayab nahi, khud Cash Out bhi nahi hua.
+    await logOfflineEntryReview(
+      ctx,
+      branch,
+      `Offline bill synced — Lofty ${branch.name} Branch`,
+      `Bill ${bill.billNo} · BD ${(totalFils / 1000).toFixed(3)} · ${args.orderType} · Punched on the device while internet was off; the shift was closed on the server when it synced, so the sale was saved for manager review instead of being lost.`,
+    );
+  }
   ctx.invalidateQueries();
   return toBill(bill, lineRows);
 }
@@ -6887,7 +7012,7 @@ export const Actions = {
 
   branchLogin: defineAction({
     description:
-      "Logs in one Lofty branch with its Gmail or phone number plus password (either one works with the same password) and returns the branch with a session token. Until the manager sets the branch's real Gmail/phone + password in the Manager dashboard Branch Passwords section, the small demo login shown on the login screen (per-branch demo Gmail/phone + demo password) opens it for checking. A wrong Gmail/phone/password gets one plain error with no hint.",
+      "Logs in one Lofty branch with its Gmail or phone number plus password (either one works with the same password) and returns the branch with a session token and the branch's live Cash In shift state from the server, so Cash In done on any phone, browser or computer shows open here at once and is never asked again until Cash Out. Until the manager sets the branch's real Gmail/phone + password in the Manager dashboard Branch Passwords section, the small demo login shown on the login screen (per-branch demo Gmail/phone + demo password) opens it for checking. A wrong Gmail/phone/password gets one plain error with no hint.",
     request: z.object({
       branchCode: z.string().trim().min(1).max(10),
       identifier: z
@@ -6910,6 +7035,14 @@ export const Actions = {
       token: z.string(),
       pinHash: z.string(),
       shiftCodes: shiftCodeBundleSchema,
+      // Ek Cash In har jagah (owner order 2026-12-20): login
+      // jawab ke saath server ki asal Cash In halat bhi jaati
+      // hai. Ek phone/browser/computer par Cash In ho chuka
+      // ho to doosri jagah, Safari ho ya manager khud dukaan
+      // mein aaye, wohi khula haal pehli screen par aata hai
+      // — Cash In dobara nahi manga jata, sau jagah khulay
+      // tab bhi nahi, jab tak Cash Out na ho.
+      shift: shiftStatusSchema,
     }),
     async handler(ctx, args) {
       const branch = await findBranch(ctx, args.branchCode);
@@ -6960,7 +7093,7 @@ export const Actions = {
       // Login jawab foran (2026-12-19): the bookkeeping writes
       // and the token/PIN/shift-code reads run together, never
       // one after another in a queue.
-      const [, token, pinHash, shiftCodes] = await Promise.all([
+      const [, token, pinHash, shiftCodes, shift] = await Promise.all([
         Promise.all([
           recordLoginSuccess(ctx, "branch", branch.code),
           logSecurityEvent(ctx, {
@@ -6974,8 +7107,9 @@ export const Actions = {
         createAuthSession(ctx, "branch", branch.code, args.device),
         workerPinHash(ctx, branch),
         shiftCodeBundle(ctx),
+        loadShiftStatus(ctx, branch),
       ]);
-      return { branch: { ...branch }, token, pinHash, shiftCodes };
+      return { branch: { ...branch }, token, pinHash, shiftCodes, shift };
     },
   }),
 
@@ -6996,20 +7130,22 @@ export const Actions = {
 
   branchSession: defineAction({
     description:
-      "Checks a saved branch session token and returns the logged-in branch, plus the worker PIN hash and Morning/Night Shift Code hashes so the device checks stay current for offline Daily Inventory, Cash In and punching.",
+      "Checks a saved branch session token and returns the logged-in branch, the worker PIN hash and Morning/Night Shift Code hashes so the device checks stay current for offline Daily Inventory, Cash In and punching, and the branch's live Cash In shift state from the server so a saved login reopened on any phone, browser or computer shows Cash In already done — never asked again until Cash Out.",
     request: z.object({ ...branchAuth }),
     response: z.object({
       branch: branchSchema,
       pinHash: z.string(),
       shiftCodes: shiftCodeBundleSchema,
+      shift: shiftStatusSchema,
     }),
     async handler(ctx, args) {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
-      return {
-        branch: { ...branch },
-        pinHash: await workerPinHash(ctx, branch),
-        shiftCodes: await shiftCodeBundle(ctx),
-      };
+      const [pinHash, shiftCodes, shift] = await Promise.all([
+        workerPinHash(ctx, branch),
+        shiftCodeBundle(ctx),
+        loadShiftStatus(ctx, branch),
+      ]);
+      return { branch: { ...branch }, pinHash, shiftCodes, shift };
     },
   }),
 
@@ -7235,7 +7371,13 @@ export const Actions = {
     }),
     response: z.object({ bill: billSchema }),
     async handler(ctx, args) {
-      const branch = await requireBranch(ctx, args.branchCode, args.token);
+      const branch = await requireBranchForCashReplay(
+        ctx,
+        args.branchCode,
+        args.token,
+        args.clientCreatedAt,
+        args.clientRef,
+      );
       return { bill: await punchBill(ctx, branch, args) };
     },
   }),
@@ -7614,7 +7756,7 @@ export const Actions = {
 
   requestCashOutApproval: defineAction({
     description:
-      "Worker counted the drawer at Cash Out and the cash is SHORT or OVER against the expected cash: at the BRANCH the sheet shows the amount big and clear (SHORT/OVER by BD X, counted, expected), the worker writes the required Reason / Incident Report there (ABC keyboard below the box) and only then sends this approval request to the manager's separate Owner/Manager section — no reason, no request. Then the Waiting for manager sheet shows (Back and Done on; the worker can leave it; Logout is direct, no password), but while the approval is pending every work option stays dim and disabled — punching (Sit & Eat, Pickup Order, Car Pickup, Home Delivery, Advance Order, Punch tab), Cash In and the other home tiles/tabs — and only Cash Out (reopens the sheet) and Logout stay bright, until the manager enters the correct Cash Out code there (from home too; on manager login the pending Cash Out request opens direct in front of the manager with branch, amount and the branch's written reason read-only — no reason box or keyboard on the manager side — the branch shows only masked dots while the manager types the code, then Cash Out saves by itself with the summary bill) or the manager refuses (then the count screen returns for a recount). Reloading or logging the same branch in again while pending returns to the same locked state. An older pending request with no reason yet is completed the same way: reopening Cash Out at the branch shows the reason box and sending saves the reason on that same request. There is no Cancel Request for Cash Out. The counted / expected / difference figures are worked out on the server from the denomination count, and the approval is tied to those exact figures. An exact count (difference 0) needs no manager code and is refused here — Cash Out saves straight away with no approval screen.",
+      "Worker counted the drawer at Cash Out and the cash is SHORT or OVER against the expected cash: at the BRANCH the sheet shows the amount big and clear (SHORT/OVER by BD X, counted, expected), the worker writes the required Reason / Incident Report there (ABC keyboard below the box) and only then sends this approval request to the manager's separate Owner/Manager section — no reason, no request. Then the Waiting for manager sheet shows (Back and Done on; the worker can leave it; Logout is direct, no password), but while the approval is pending every work option stays dim and disabled — punching (Sit & Eat, Pickup Order, Car Pickup, Home Delivery, Advance Order, Punch tab), Cash In and the other home tiles/tabs — and only Cash Out (reopens the sheet) and Logout stay bright, until the manager enters the correct Cash Out code there (from home too; on manager login the pending Cash Out request opens direct in front of the manager with branch, amount and the branch's written reason read-only — no reason box or keyboard on the manager side — the branch shows only masked dots while the manager types the code, then the branch sheet opens and the worker presses Finish Cash Out — only that press saves it, with the summary bill) or the manager refuses (then the count screen returns for a recount). Reloading or logging the same branch in again while pending returns to the same locked state. An older pending request with no reason yet is completed the same way: reopening Cash Out at the branch shows the reason box and sending saves the reason on that same request. There is no Cancel Request for Cash Out. The counted / expected / difference figures are worked out on the server from the denomination count, and the approval is tied to those exact figures. An exact count (difference 0) needs no manager code and is refused here — Cash Out saves straight away with no approval screen.",
     request: z.object({
       ...branchAuth,
       denominations: z.array(denominationSchema).max(20),
@@ -8557,7 +8699,13 @@ export const Actions = {
     }),
     response: z.object({ bill: billSchema }),
     async handler(ctx, args) {
-      const branch = await requireBranch(ctx, args.branchCode, args.token);
+      const branch = await requireBranchForCashReplay(
+        ctx,
+        args.branchCode,
+        args.token,
+        args.clientCreatedAt,
+        args.clientRef,
+      );
       const db = ctx.db<typeof schema>();
       if (args.clientRef) {
         const existing = await db
@@ -8573,7 +8721,12 @@ export const Actions = {
         if (existing[0])
           return { bill: await billWithLines(ctx, existing[0].id) };
       }
-      await requireCashInForEntry(ctx, branch, args.clientCreatedAt);
+      const gateOpen = await cashEntryGate(
+        ctx,
+        branch,
+        args.clientCreatedAt,
+        args.clientRef,
+      );
       const settings = await loadSettings(ctx);
       const subtotalFils = args.lines.reduce(
         (sum, l) => sum + l.priceFils * l.qty,
@@ -8615,6 +8768,13 @@ export const Actions = {
           qty: line.qty,
         });
       }
+      if (!gateOpen)
+        await logOfflineEntryReview(
+          ctx,
+          branch,
+          `Offline running order synced — Lofty ${branch.name} Branch`,
+          `${args.orderType} · BD ${(totalFils / 1000).toFixed(3)} · Saved on the device while internet was off; the shift was closed on the server when it synced, so the order was saved for manager review instead of being lost.`,
+        );
       ctx.invalidateQueries();
       return { bill: await billWithLines(ctx, bill.id) };
     },
@@ -8815,7 +8975,13 @@ export const Actions = {
     }),
     response: z.object({ bill: billSchema }),
     async handler(ctx, args) {
-      const branch = await requireBranch(ctx, args.branchCode, args.token);
+      const branch = await requireBranchForCashReplay(
+        ctx,
+        args.branchCode,
+        args.token,
+        args.clientCreatedAt,
+        args.clientRef || args.orderClientRef,
+      );
       const db = ctx.db<typeof schema>();
       if (args.clientRef) {
         const existing = await db
@@ -8834,7 +9000,12 @@ export const Actions = {
           return { bill: await billWithLines(ctx, existing[0].id) };
         }
       }
-      await requireCashInForEntry(ctx, branch, args.clientCreatedAt);
+      const gateOpen = await cashEntryGate(
+        ctx,
+        branch,
+        args.clientCreatedAt,
+        args.clientRef || args.orderClientRef,
+      );
       if (args.id <= 0 && !args.orderClientRef)
         throw new Error("This order is not open anymore. Refresh Running Orders.");
       const rows = await db
@@ -8902,6 +9073,13 @@ export const Actions = {
       // Settled now: ingredient usage snapshots here, never
       // while the order was running/unpaid.
       await snapshotIngredientUsage(ctx, order.id, branch.code);
+      if (!gateOpen)
+        await logOfflineEntryReview(
+          ctx,
+          branch,
+          `Offline bill synced — Lofty ${branch.name} Branch`,
+          `${order.orderType} · BD ${(order.totalFils / 1000).toFixed(3)} · Settled on the device while internet was off; the shift was closed on the server when it synced, so the sale was saved for manager review instead of being lost.`,
+        );
       ctx.invalidateQueries();
       return { bill: await billWithLines(ctx, order.id) };
     },
@@ -16111,7 +16289,13 @@ export const Actions = {
       shift: shiftStatusSchema,
     }),
     async handler(ctx, args) {
-      const branch = await requireBranch(ctx, args.branchCode, args.token);
+      const branch = await requireBranchForCashReplay(
+        ctx,
+        args.branchCode,
+        args.token,
+        args.clientCreatedAt,
+        args.clientRef,
+      );
       if (args.clientRef) {
         const db0 = ctx.db<typeof schema>();
         const existing = await db0
@@ -16141,7 +16325,15 @@ export const Actions = {
       // Once Cash In is done it stays locked until Cash Out closes
       // the shift, so a second Cash In is refused until then (the
       // screen shows it dim and not clickable the same way).
-      if (args.kind === "out") await requireCashInForEntry(ctx, branch, args.clientCreatedAt);
+      const gateOpen =
+        args.kind === "out"
+          ? await cashEntryGate(
+              ctx,
+              branch,
+              args.clientCreatedAt,
+              args.clientRef,
+            )
+          : true;
       // Jab tak Cash Out nahi hua, Cash In wala option hi nahi aata:
       // a shift already open (Cash In done, Cash Out pending — chahe
       // raat 1, 2 ya 3 baje ho) refuses a second Cash In outright.
@@ -16150,32 +16342,46 @@ export const Actions = {
         (await loadShiftStatus(ctx, branch)).shiftPending
       ) {
         // Queued offline Cash In syncing late, and that same
-        // Cash In (same amount, minutes apart) already saved:
-        // finished work — clear as synced, never pending
-        // forever, and never counted twice in the drawer.
+        // Cash In (same amount) already saved in this open
+        // shift: finished work — clear as synced, never
+        // pending forever, and never counted twice in the
+        // drawer. Sync atka fix (2026-12-20): pehle sirf 15
+        // minute ke andar wali nakal saaf hoti thi; server
+        // sust/jaag raha ho ya phone dair se khulay to wahi
+        // Cash In "already done" par refused likha jata tha
+        // aur pending atka rehta tha. Ab is khuli shift ki
+        // wahi raqam wali Cash In pehle se save ho to nakal
+        // saaf ho jati hai, chahe kitni dair baad aaye.
         if (args.clientCreatedAt) {
           const dbDup = ctx.db<typeof schema>();
-          const at = clientDate(args.clientCreatedAt);
           const countedDup = cleanDenominations(args.denominations);
           const amountDup = countedDup.length
             ? denominationsTotalFils(countedDup)
             : args.amountFils;
-          const recentIns = await dbDup
-            .select()
-            .from(schema.cashMovements)
-            .where(
-              and(
-                eq(schema.cashMovements.branchCode, branch.code),
-                eq(schema.cashMovements.kind, "in"),
-              ),
-            )
-            .orderBy(desc(schema.cashMovements.id))
-            .limit(10);
+          const [recentIns, lastOutRows] = await Promise.all([
+            dbDup
+              .select()
+              .from(schema.cashMovements)
+              .where(
+                and(
+                  eq(schema.cashMovements.branchCode, branch.code),
+                  eq(schema.cashMovements.kind, "in"),
+                ),
+              )
+              .orderBy(desc(schema.cashMovements.id))
+              .limit(10),
+            dbDup
+              .select({ createdAt: schema.cashSummaries.createdAt })
+              .from(schema.cashSummaries)
+              .where(eq(schema.cashSummaries.branchCode, branch.code))
+              .orderBy(desc(schema.cashSummaries.id))
+              .limit(1),
+          ]);
+          const lastOutAt = lastOutRows[0]?.createdAt;
           const dup = recentIns.find(
             (r) =>
               r.amountFils === amountDup &&
-              Math.abs(r.createdAt.getTime() - at.getTime()) <=
-                15 * 60 * 1000,
+              (!lastOutAt || r.createdAt.getTime() > lastOutAt.getTime()),
           );
           if (dup) {
             return {
@@ -16187,6 +16393,35 @@ export const Actions = {
               shift: await loadShiftStatus(ctx, branch),
             };
           }
+          // Device queue wali Cash In dair se aaye aur shift
+          // pehle se khula ho (raqam alag ho tab bhi): doosri
+          // Cash In nahi banti, lekin entry pending mein atki
+          // bhi nahi rehti aur peeche walay bill rukte nahi —
+          // khuli shift wali Cash In hi jawab hai, manager ko
+          // review ki khabar jaati hai.
+          if (replayStampPlausible(args.clientCreatedAt, args.clientRef)) {
+            const openIn = recentIns.find(
+              (r) =>
+                !lastOutAt ||
+                r.createdAt.getTime() > lastOutAt.getTime(),
+            );
+            if (openIn) {
+              await logOfflineEntryReview(
+                ctx,
+                branch,
+                `Offline Cash In synced — Lofty ${branch.name} Branch`,
+                `Device Cash In BD ${(amountDup / 1000).toFixed(3)} arrived after this shift was already open with Cash In BD ${(openIn.amountFils / 1000).toFixed(3)}. No second Cash In was saved; manager review.`,
+              );
+              return {
+                id: openIn.id,
+                amountFils: openIn.amountFils,
+                reason: openIn.reason,
+                createdAt: openIn.createdAt.toISOString(),
+                denominations: parseDenominations(openIn.denominations),
+                shift: await loadShiftStatus(ctx, branch),
+              };
+            }
+          }
         }
         throw new Error(
           "Cash In is already done for this shift. Cash Out first — then Cash In opens again for the next shift.",
@@ -16194,6 +16429,16 @@ export const Actions = {
       }
       if (
         args.kind === "in" &&
+        // Device queue wali Cash In dabane ke waqt code pad
+        // par check ho chuki thi; manager beech mein code
+        // badal de to woh entry hamesha refused atki rehti
+        // thi aur peeche walay bill bhi ruk jate thay. Mohar
+        // wali entry (code saath aaya ho) save hoti hai;
+        // seedha online Cash In waisa hi code maangta hai.
+        !(
+          replayStampPlausible(args.clientCreatedAt, args.clientRef) &&
+          args.pin
+        ) &&
         !(await checkShiftCodeAt(ctx, args.pin, clientDate(args.clientCreatedAt)))
       ) {
         throw new Error(
@@ -16228,10 +16473,16 @@ export const Actions = {
           .orderBy(desc(schema.cashSummaries.id))
           .limit(1);
         const lastOutAt = lastOutRows[0]?.createdAt;
-        if (lastOutAt && movementAt.getTime() <= lastOutAt.getTime())
-          movementAt = new Date(
-            Math.max(Date.now(), lastOutAt.getTime() + 1000),
-          );
+        if (
+          lastOutAt &&
+          movementAt.getTime() <= lastOutAt.getTime() &&
+          // Cash Out is Cash In se bohot baad ka hai to ye
+          // purani shift ki Cash In hai: dair se sync ho kar
+          // band shift dobara nahi kholegi. Sirf choti ghari
+          // ki galti par waqt aage hota hai.
+          lastOutAt.getTime() - movementAt.getTime() <= 5 * 60 * 1000
+        )
+          movementAt = new Date(lastOutAt.getTime() + 1000);
       }
       const [row] = await db
         .insert(schema.cashMovements)
@@ -16245,6 +16496,13 @@ export const Actions = {
           createdAt: movementAt,
         })
         .returning();
+      if (!gateOpen)
+        await logOfflineEntryReview(
+          ctx,
+          branch,
+          `Offline cash entry synced — Lofty ${branch.name} Branch`,
+          `Cash Out entry BD ${(amountFils / 1000).toFixed(3)} · ${args.reason} · Done on the device while internet was off; the shift was closed on the server when it synced, so it was saved for manager review instead of being lost.`,
+        );
       ctx.invalidateQueries();
       return {
         id: row?.id ?? 0,
@@ -16318,7 +16576,7 @@ export const Actions = {
 
   saveCashOut: defineAction({
     description:
-      "Cash Out: the worker counts the drawer note by note (BD 20 down to 25 fils); this saves the count against the expected cash and returns the one full cash summary bill with the sales split, difference, void bills and cancelled orders. If the counted cash is SHORT or OVER, the manager code is required first, the same as Void Bill: the branch sheet shows the amount big and clear with the required Reason / Incident Report box and ABC keyboard below, the worker writes the reason there and sends the request to the Owner/Manager section, then the Waiting for manager sheet shows with Back and Done on (only masked dots show while the manager types, and Logout is direct, no password), but while the approval is pending punching, Pickup, Cash In and every other work option stay dim and disabled — only Cash Out (reopens the waiting sheet) and Logout stay bright — until the manager enters the correct Cash Out code there (the Reason / Incident Report is written by the worker at the branch before sending and shown to the manager read-only), then Cash Out saves by itself with that approved request (approvalId) tied to the exact counted / expected / difference figures and the summary bill comes up, or the manager refuses and the count screen returns for a recount. Reload / re-login to the same branch while pending returns to the same locked state. Without approval and the written reason, a short/over Cash Out is not saved. The summary bill itself writes the SHORT by BD X.XXX / OVER by BD X.XXX line and, under it, the branch worker's Reason / Incident Report — on the branch receipt, its print and download, and the Manager Cash Out bill alike; an exact Cash Out bill carries neither line. The manager password can also be given directly (managerPassword) instead of an approval, with the branch worker's Reason / Incident Report in reason — both are required that way too. An exact Cash Out (difference 0) needs no manager code and no approval screen. Cash Out closes the shift — punching and all options lock again until the next Cash In. Top dashboard Total Sale: this Cash Out alone does not remove the top total — it stays until every active branch has cashed out (branch count from the live branch list); this branch stays done and any sale it punches after this Cash Out is next-day sale held out of the top until every branch has cashed out; when this is the last branch, the new day starts, the top resets and the held next-day sale shows (topSaleReset true), with old bills kept in history/reports.",
+      "Cash Out: the worker counts the drawer note by note (BD 20 down to 25 fils); this saves the count against the expected cash and returns the one full cash summary bill with the sales split, difference, void bills and cancelled orders. If the counted cash is SHORT or OVER, the manager code is required first, the same as Void Bill: the branch sheet shows the amount big and clear with the required Reason / Incident Report box and ABC keyboard below, the worker writes the reason there and sends the request to the Owner/Manager section, then the Waiting for manager sheet shows with Back and Done on (only masked dots show while the manager types, and Logout is direct, no password), but while the approval is pending punching, Pickup, Cash In and every other work option stay dim and disabled — only Cash Out (reopens the waiting sheet) and Logout stay bright — until the manager enters the correct Cash Out code there (the Reason / Incident Report is written by the worker at the branch before sending and shown to the manager read-only), then the branch presses Finish Cash Out and it saves with that approved request (approvalId) tied to the exact counted / expected / difference figures and the summary bill comes up — Cash Out never saves by itself, only on a press, or the manager refuses and the count screen returns for a recount. Reload / re-login to the same branch while pending returns to the same locked state. Without approval and the written reason, a short/over Cash Out is not saved. The summary bill itself writes the SHORT by BD X.XXX / OVER by BD X.XXX line and, under it, the branch worker's Reason / Incident Report — on the branch receipt, its print and download, and the Manager Cash Out bill alike; an exact Cash Out bill carries neither line. The manager password can also be given directly (managerPassword) instead of an approval, with the branch worker's Reason / Incident Report in reason — both are required that way too. An exact Cash Out (difference 0) needs no manager code and no approval screen. Cash Out closes the shift — punching and all options lock again until the next Cash In. Top dashboard Total Sale: this Cash Out alone does not remove the top total — it stays until every active branch has cashed out (branch count from the live branch list); this branch stays done and any sale it punches after this Cash Out is next-day sale held out of the top until every branch has cashed out; when this is the last branch, the new day starts, the top resets and the held next-day sale shows (topSaleReset true), with old bills kept in history/reports.",
     request: z.object({
       ...branchAuth,
       workerName: z.string().trim().max(60).default(""),
@@ -16360,7 +16618,13 @@ export const Actions = {
       topSaleReset: z.boolean(),
     }),
     async handler(ctx, args) {
-      const branch = await requireBranch(ctx, args.branchCode, args.token);
+      const branch = await requireBranchForCashReplay(
+        ctx,
+        args.branchCode,
+        args.token,
+        args.clientCreatedAt,
+        args.clientRef,
+      );
       const db = ctx.db<typeof schema>();
       if (args.clientRef) {
         const existing = await db
@@ -16394,6 +16658,15 @@ export const Actions = {
         }
       }
       const counted = cleanDenominations(args.denominations);
+      // Device queue wala Cash Out (branch par dabaa hua)
+      // shift band milne par bhi gum nahi hota: pehle
+      // "Cash In first." par woh entry khud clear ho jati
+      // thi — Cash Out hua bhi, system mein dikha bhi nahi
+      // (owner video 2026-12-20). Ab woh summary ke saath
+      // save hota hai aur manager ko review ki khabar jaati
+      // hai. Seedha online Cash Out (mohar ke baghair)
+      // waisa hi Cash In maangta hai.
+      let replayClosedShift = false;
       if (!(await shiftIsOpen(ctx, branch))) {
         // Queued offline Cash Out syncing after this shift's
         // Cash Out already saved: same count = finished work,
@@ -16440,13 +16713,25 @@ export const Actions = {
             );
           }
         }
-        throw new Error("Cash In first.");
+        if (
+          args.offlineQueued &&
+          replayStampPlausible(args.clientCreatedAt, args.clientRef)
+        ) {
+          replayClosedShift = true;
+        } else {
+          throw new Error("Cash In first.");
+        }
       }
       const summary = await buildCashSummary(
         ctx,
         branch,
         counted,
         args.workerName,
+        // Queue wala Cash Out sirf apne dabane ke waqt tak
+        // ka hisaab band karta hai, baad wali sale nahi.
+        replayStampPlausible(args.clientCreatedAt, args.clientRef)
+          ? clientDate(args.clientCreatedAt).getTime()
+          : 0,
       );
       // Short/over gate (owner rule 2026-12-16): any difference
       // needs the manager code, approved in the Manager section
@@ -16468,7 +16753,17 @@ export const Actions = {
                 args.clientCreatedAt,
               )
             : false;
-        if (args.approvalId > 0) {
+        if (replayClosedShift) {
+          // Dabaa hua Cash Out, shift server par band mila:
+          // summary save, manager review — entry gum nahi.
+          offlineReview = true;
+          reasonOption = isApprovalReasonOption(args.reasonOption)
+            ? args.reasonOption
+            : "";
+          reason =
+            args.reason ||
+            "Offline Cash Out — pressed on the device while internet was off; the shift was closed on the server when it synced. Manager review.";
+        } else if (args.approvalId > 0) {
           const approval = await loadVoidApproval(ctx, args.approvalId);
           if (
             !approval ||
@@ -16576,8 +16871,17 @@ export const Actions = {
         .orderBy(desc(schema.cashMovements.id))
         .limit(1);
       const lastInAt = lastInRows[0]?.createdAt;
-      if (lastInAt && summaryAt.getTime() <= lastInAt.getTime())
-        summaryAt = new Date(Math.max(Date.now(), lastInAt.getTime() + 1000));
+      if (
+        lastInAt &&
+        summaryAt.getTime() <= lastInAt.getTime() &&
+        // Cash In is Cash Out se bohot baad ki hai to woh
+        // nayi shift hai: purana queue wala Cash Out usay
+        // band nahi karega (khud Cash Out kabhi nahi, sirf
+        // dabane par). Sirf choti ghari ki galti par waqt
+        // aage hota hai taake band shift band hi rahe.
+        lastInAt.getTime() - summaryAt.getTime() <= 5 * 60 * 1000
+      )
+        summaryAt = new Date(lastInAt.getTime() + 1000);
       const [row] = await db
         .insert(schema.cashSummaries)
         .values({
@@ -16633,6 +16937,15 @@ export const Actions = {
           .update(schema.voidApprovals)
           .set({ status: "done", dotCount: 0, updatedAt: new Date() })
           .where(eq(schema.voidApprovals.id, args.approvalId));
+      }
+      if (replayClosedShift && summary.differenceFils === 0) {
+        await logSecurityEvent(ctx, {
+          kind: "cashout_offline_review",
+          role: "branch",
+          branchCode: branch.code,
+          title: `Offline Cash Out synced — Lofty ${branch.name} Branch`,
+          detail: `Counted BD ${(summary.countedFils / 1000).toFixed(3)} · Expected BD ${(summary.expectedCashFils / 1000).toFixed(3)} · Pressed on the device while internet was off; the shift was closed on the server when it synced, so the Cash Out summary was saved for manager review instead of disappearing.`,
+        });
       }
       if (summary.differenceFils !== 0) {
         await logSecurityEvent(ctx, {
