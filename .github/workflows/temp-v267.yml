@@ -1,0 +1,43 @@
+name: temp-unpack-v267
+on:
+  push:
+    paths:
+      - '.github/workflows/temp-v267.yml'
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack v267 to repo root
+        run: |
+          set -e
+          ls -la
+          rm -rf /tmp/unpack
+          mkdir -p /tmp/unpack
+          unzip -q lofty-pos-live-v267.zip -d /tmp/unpack
+          echo "== unpacked =="
+          find /tmp/unpack -maxdepth 2 | head -50
+          root="$(find /tmp/unpack -maxdepth 2 -name package.json -printf '%h\n' | head -1)"
+          echo "root=$root"
+          test -n "$root"
+          test -f "$root/package.json"
+          test -f "$root/README.md"
+          test -f "$root/render.yaml"
+          test -d "$root/drizzle"
+          test -d "$root/public"
+          test -d "$root/server"
+          test -d "$root/shim"
+          grep -R "v267" "$root/public" "$root/server" | head -5 || true
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a "$root"/. .
+          rm -f lofty-pos-live-v267.zip
+          rm -rf .github/workflows/temp-v267.yml
+          ls -la
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Lofty POS v267 - recheck, settings locked, keyboard proper"
+          git push
