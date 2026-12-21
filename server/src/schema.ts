@@ -833,3 +833,26 @@ export const securityState = sqliteTable("security_state", {
   key: text("key").primaryKey(),
   value: text("value").notNull(),
 });
+
+// Poora check v283 band (locked): ek dabaa hua kaam ek hi
+// dafa save hota hai. Kharcha, wapas paisay, kharab cheez,
+// samaan ki ginti, godam se bhejna jaisa kaam internet band
+// par device kataar mein rehta hai; server ne save kar liya
+// ho lekin jawab phone tak na pohanchay to sync wohi kaam
+// dobara bhejta tha aur cheez do baar ban jati thi (kharcha
+// do baar, samaan do baar badh jata tha), ya "pehle se hai"
+// wali galti par entry hamesha pending atki rehti thi. Har
+// aise kaam ke saath device ki alag pehchan (clientRef)
+// jaati hai; pehli dafa ka jawab idhar save rehta hai aur
+// wohi pehchan dobara aaye to wohi jawab wapas jaata hai —
+// kaam doosri dafa kabhi nahi hota, pending kabhi nahi
+// atkta. Phone + computer dono par aisa hi.
+export const processedClientRefs = sqliteTable("processed_client_refs", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  action: text("action").notNull(),
+  clientRef: text("client_ref").notNull(),
+  resultJson: text("result_json").notNull().default(""),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});

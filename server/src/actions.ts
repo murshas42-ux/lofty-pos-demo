@@ -97,6 +97,10 @@ const billSchema = z.object({
   // The manager's written reason when this bill was voided; empty
   // unless the bill is void.
   voidReason: z.string(),
+  // Device entry id (empty on older bills): lets the device
+  // name this exact bill for Void/Cancel/Settle and for the
+  // data-restore copy after a server restart (v274).
+  clientRef: z.string(),
   // Morning/Night sales shift stamped at settle; older paid
   // bills are classified by settled time. Empty while Running.
   shift: z.enum(["", "morning", "night"]),
@@ -220,6 +224,7 @@ function toBill(row: BillRow, lines: LineRow[]): z.infer<typeof billSchema> {
     createdAt: row.createdAt.toISOString(),
     closedAt: row.closedAt ? row.closedAt.toISOString() : null,
     voidReason: row.voidReason,
+    clientRef: row.clientRef ?? "",
     shift: billSalesShift(row),
     lines: lines.map((l) => ({
       name: l.name,
@@ -700,6 +705,61 @@ async function saveSetting(
     .values({ key, value })
     .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
 }
+// Poora check v289 band: ek shift mein Cash In ek hi
+// dafa, Cash Out ek hi dafa — do phone/computer se ek
+// saath dabay to bhi dohra nahi banta. Band wali parchi
+// (settings mein ek line) pehle lagti hai; doosra wala
+// wahi parchi dekh kar ruk jata hai. Purani parchiyan
+// 7 din baad saaf ho jati hain, fehrist bharti nahi.
+async function claimShiftOnce(
+  ctx: Ctx,
+  key: string,
+): Promise<boolean> {
+  const db = ctx.db<typeof schema>();
+  const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  await db
+    .delete(schema.settings)
+    .where(
+      and(
+        sql`key LIKE 'shiftClaim:%'`,
+        sql`value < ${cutoff}`,
+      ),
+    );
+  const inserted = await db
+    .insert(schema.settings)
+    .values({ key, value: new Date().toISOString() })
+    .onConflictDoNothing()
+    .returning({ key: schema.settings.key });
+  return inserted.length > 0;
+}
+async function releaseShiftClaim(ctx: Ctx, key: string): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  await db.delete(schema.settings).where(eq(schema.settings.key, key));
+}
+
+// Data epoch (owner naraazgi 2026-12-21: band karke ek
+// ghante baad khola to khud Cash Out, manager sale gayab,
+// poora data gayab). Asal wajah: muft wala server so kar
+// jaagta hai to us ki data file nayi ban jati hai — Cash In,
+// bill, sale, login sab zero se shuru, is liye Cash In dobara
+// khula dikhta hai (khud Cash Out jaisa) aur manager par sale
+// zero. Ye nishan (epoch) data ke saath rehta hai: data file
+// nayi bane to nishan badal jata hai, device ye badlaav dekh
+// kar apni mehfooz copy (Cash In, bill, Cash Out — jo is
+// device par dabaa tha) khud dobara bhej deta hai, tarteeb
+// se, clientRef se do baar save hue baghair. Data waisa hi
+// ho to nishan waisa hi rehta hai aur kuch dobara nahi jata.
+// Demo saaf karne wali migration settings nahi chhuti, is
+// liye saaf kiya demo wapas nahi aata.
+async function loadDataEpoch(ctx: Ctx): Promise<string> {
+  const existing = await storedSetting(ctx, "dataEpoch");
+  if (existing) return existing;
+  const epoch = `epoch-${Date.now().toString(36)}-${Math.random()
+    .toString(36)
+    .slice(2, 12)}`;
+  await saveSetting(ctx, "dataEpoch", epoch);
+  return epoch;
+}
 // Checks a Gmail / phone pair the manager is setting: at least one
 // of the two, a real-looking Gmail, a real-looking phone number.
 // Returns the cleaned pair to store (phone shown as +973 XXXX XXXX
@@ -958,6 +1018,73 @@ function clientDate(value: string): Date {
   if (d.getTime() > now.getTime() + 5 * 60 * 1000) return now;
   if (d.getTime() < now.getTime() - 31 * 24 * 60 * 60 * 1000) return now;
   return d;
+}
+
+// Poora check v283 band (locked): ek dabaa hua kaam ek hi
+// dafa save hota hai. Kharcha / wapas paisay / kharab cheez /
+// samaan ki ginti / godam se bhejna / nayi cheez jaisa kaam
+// internet band par device kataar mein rehta hai. Server ne
+// save kar liya ho lekin jawab phone tak na pohanchay to
+// sync wohi kaam dobara bhejta tha — pehle cheez do baar
+// ban jati thi (kharcha do baar, samaan ki ginti do baar
+// badh jati thi) ya "pehle se hai" wali galti par entry
+// hamesha pending atki rehti thi. Ab har aise kaam ke saath
+// device ki alag pehchan (clientRef) jaati hai: pehli dafa
+// ka jawab processed_client_refs mein save rehta hai, wohi
+// pehchan dobara aaye to wohi jawab wapas jaata hai aur
+// kaam doosri dafa kabhi nahi hota. Naya kaam hamesha nayi
+// pehchan ke saath aata hai, is liye asal doosra kharcha /
+// doosri ginti waisa hi save hota hai. Phone + computer
+// dono par aisa hi; ye band wapas na hile.
+const clientRefField = z.string().trim().max(80).default("");
+async function storedClientRefResult<T>(
+  ctx: Ctx,
+  action: string,
+  clientRef: string,
+): Promise<T | null> {
+  if (!clientRef) return null;
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.processedClientRefs)
+    .where(
+      and(
+        eq(schema.processedClientRefs.action, action),
+        eq(schema.processedClientRefs.clientRef, clientRef),
+      ),
+    )
+    .limit(1);
+  const row = rows[0];
+  if (!row || !row.resultJson) return null;
+  try {
+    return JSON.parse(row.resultJson) as T;
+  } catch {
+    return null;
+  }
+}
+async function saveClientRefResult(
+  ctx: Ctx,
+  action: string,
+  clientRef: string,
+  result: unknown,
+): Promise<void> {
+  if (!clientRef) return;
+  const db = ctx.db<typeof schema>();
+  await db
+    .insert(schema.processedClientRefs)
+    .values({ action, clientRef, resultJson: JSON.stringify(result) })
+    .onConflictDoNothing();
+  // Purani pehchan saaf: 90 din se purani entry dobara kabhi
+  // nahi aati (kataar 31 din tak rehti hai), table bharta
+  // nahi rehta.
+  await db
+    .delete(schema.processedClientRefs)
+    .where(
+      lt(
+        schema.processedClientRefs.createdAt,
+        new Date(Date.now() - 90 * 24 * 60 * 60 * 1000),
+      ),
+    );
 }
 
 // Branch Bills clear (owner correction 2026-12-17): the previous
@@ -1413,6 +1540,37 @@ async function requireBranchForCashReplay(
     ) {
       const branch = await findBranch(ctx, branchCode);
       if (branch.active) return branch;
+    }
+    throw e;
+  }
+}
+
+// Void/Cancel data-restore (v274): server ki data file nayi
+// ban jaye to device apni mehfooz copy dobara bhejta hai —
+// void wala bill bhi, warna woh sale mein wapas zinda ho
+// jata. Ye sirf Owner/Manager login se hota hai (manager
+// khud apna pehle se manzoor kiya kaam wapas la raha hai),
+// mohar (clientCreatedAt + billClientRef) ke saath. Branch
+// login se void waisa hi manager code maangta hai.
+async function requireBranchForVoidReplay(
+  ctx: Ctx,
+  branchCode: string,
+  token: string,
+  clientCreatedAt: string,
+  billClientRef: string,
+): Promise<{ branch: Branch; managerRestore: boolean }> {
+  try {
+    return {
+      branch: await requireBranch(ctx, branchCode, token),
+      managerRestore: false,
+    };
+  } catch (e) {
+    if (
+      replayStampPlausible(clientCreatedAt, billClientRef) &&
+      (await managerAuthKind(ctx, token))
+    ) {
+      const branch = await findBranch(ctx, branchCode);
+      if (branch.active) return { branch, managerRestore: true };
     }
     throw e;
   }
@@ -2327,17 +2485,106 @@ function randomHex(bytes: number): string {
   return [...buf].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function createAuthSession(
+// Khud bahar kabhi nahi — asal fix (owner order 2026-12-21:
+// manager app band karke jaye to kuch waqt baad "login
+// expired" aa jata tha; wohi Store Keeper, Accounts aur
+// Branch ke saath bhi nahi hona chahiye). Asal wajah waqt
+// nahi thi: muft wala server so kar jaagta hai to us ki
+// data file nayi ban jati hai aur purani login parchi
+// (s1 random token) server par milti hi nahi thi, is liye
+// "expired" aa jata tha. Ab login parchi par mohar lagi
+// hoti hai (s2 token): role + branch + random number +
+// password-hash se bani mohar. Server so kar jaag jaye,
+// data file nayi ban jaye, phir bhi parchi pehchani jati
+// hai aur session wapas ban jata hai — chaaron andar
+// rehte hain jab tak khud Logout na dabayein, phone aur
+// computer dono par. Password badalne par mohar badal
+// jati hai, purani parchiyan band ho jati hain (manager
+// ka apna faisla). Logout / Active Sessions se band ki
+// hui parchi band hi rehti hai (revoked row). Demo login
+// chalu ho to demo password screen par hi hota hai, is
+// liye mohar se koi naya khatra nahi banta; real password
+// lagte hi mohar kisi ko maloom nahi hoti.
+async function sessionSigningKey(
   ctx: Ctx,
   role: SecurityRole,
   branchCode: string,
-  device: string,
+): Promise<string | null> {
+  if (role === "manager") return effectiveManagerPasswordHash(ctx);
+  if (role === "accounts") return effectiveAccountsPasswordHash(ctx);
+  if (role === "store") return effectiveStorePasswordHash(ctx);
+  const branches = await loadBranches(ctx);
+  const branch = branches.find((b) => b.code === branchCode);
+  if (!branch) return null;
+  const stored = await storedPasswordHash(ctx, branch);
+  if (stored) return stored;
+  return sha256(`lofty-pos:${branch.code}:${demoPassword(branch)}`);
+}
+const SESSION_ROLE_CODE: Record<SecurityRole, string> = {
+  manager: "m",
+  accounts: "a",
+  store: "s",
+  branch: "b",
+};
+async function signedSessionToken(
+  ctx: Ctx,
+  role: SecurityRole,
+  branchCode: string,
 ): Promise<string> {
-  const token = `s1.${randomHex(32)}`;
+  const nonce = randomHex(12);
+  const key = (await sessionSigningKey(ctx, role, branchCode)) ?? "";
+  const sig = (
+    await sha256(`lofty-s2:${key}:${role}:${branchCode}:${nonce}`)
+  ).slice(0, 40);
+  return `s2.${SESSION_ROLE_CODE[role]}.${branchCode || "-"}.${nonce}.${sig}`;
+}
+// Parchi ki mohar check: sahi ho to role/branch, warna null.
+async function verifySignedSessionToken(
+  ctx: Ctx,
+  token: string,
+): Promise<{ role: SecurityRole; branchCode: string } | null> {
+  const parts = token.split(".");
+  if (parts.length !== 5 || parts[0] !== "s2") return null;
+  const role = (Object.keys(SESSION_ROLE_CODE) as SecurityRole[]).find(
+    (r) => SESSION_ROLE_CODE[r] === parts[1],
+  );
+  if (!role) return null;
+  const branchCode = parts[2] === "-" ? "" : (parts[2] ?? "");
+  if (role === "branch" && !branchCode) return null;
+  if (role !== "branch" && branchCode) return null;
+  const nonce = parts[3] ?? "";
+  const sig = parts[4] ?? "";
+  if (!/^[0-9a-f]{24}$/.test(nonce) || !/^[0-9a-f]{40}$/.test(sig))
+    return null;
+  const key = await sessionSigningKey(ctx, role, branchCode);
+  if (!key) return null;
+  const expected = (
+    await sha256(`lofty-s2:${key}:${role}:${branchCode}:${nonce}`)
+  ).slice(0, 40);
+  if (expected !== sig) return null;
+  return { role, branchCode };
+}
+async function insertAuthSessionRow(
+  ctx: Ctx,
+  token: string,
+  role: SecurityRole,
+  branchCode: string,
+  device: string,
+): Promise<void> {
   const now = new Date();
   const db = ctx.db<typeof schema>();
+  const tokenHash = await sha256(`lofty-session-token:${token}`);
+  // Poora check v282 band: ek parchi ki ek hi copy — purani
+  // parchi har kaam par dobara copy nahi banati, Active
+  // Sessions mein ek hi line rehti hai, data phoolta nahi.
+  const existing = await db
+    .select({ id: schema.authSessions.id })
+    .from(schema.authSessions)
+    .where(eq(schema.authSessions.tokenHash, tokenHash))
+    .limit(1);
+  if (existing.length > 0) return;
   await db.insert(schema.authSessions).values({
-    tokenHash: await sha256(`lofty-session-token:${token}`),
+    tokenHash,
     role,
     branchCode,
     device: device.trim().slice(0, 80),
@@ -2346,6 +2593,16 @@ async function createAuthSession(
     lastActiveAt: now,
     expiresAt: new Date(now.getTime() + SESSION_TTL_MS[role]),
   });
+}
+
+async function createAuthSession(
+  ctx: Ctx,
+  role: SecurityRole,
+  branchCode: string,
+  device: string,
+): Promise<string> {
+  const token = await signedSessionToken(ctx, role, branchCode);
+  await insertAuthSessionRow(ctx, token, role, branchCode, device);
   return token;
 }
 
@@ -2366,24 +2623,45 @@ async function findAuthSession(
   ctx: Ctx,
   token: string,
 ): Promise<AuthSessionRow | null> {
-  if (!token || !token.startsWith("s1.")) return null;
+  if (!token) return null;
   const db = ctx.db<typeof schema>();
+  const tokenHash = await sha256(`lofty-session-token:${token}`);
   const rows = await db
     .select()
     .from(schema.authSessions)
-    .where(
-      eq(
-        schema.authSessions.tokenHash,
-        await sha256(`lofty-session-token:${token}`),
-      ),
-    )
-    .limit(1);
-  const row = rows[0];
-  if (!row || row.revokedAt) return null;
+    .where(eq(schema.authSessions.tokenHash, tokenHash));
+  // Logout / manager ne band ki hui parchi band hi rehti
+  // hai — koi bhi band wali copy mil jaye to parchi khatam.
+  if (rows.some((r) => r.revokedAt)) return null;
+  let row = rows[0];
+  if (!row) {
+    // Server ki data file nayi ban gayi (so kar jaaga) to
+    // session wali copy gayab ho sakti hai, lekin mohar
+    // wali parchi (s2) phir bhi pehchani jati hai: chaaron
+    // andar rehte hain, "login expired" nahi aata, sirf
+    // khud Logout dabane par bahar hote hain.
+    const verified = await verifySignedSessionToken(ctx, token);
+    if (!verified) return null;
+    await insertAuthSessionRow(
+      ctx,
+      token,
+      verified.role,
+      verified.branchCode,
+      "",
+    );
+    const restored = await db
+      .select()
+      .from(schema.authSessions)
+      .where(eq(schema.authSessions.tokenHash, tokenHash))
+      .limit(1);
+    row = restored[0];
+    if (!row) return null;
+  }
   const now = new Date();
   // Waqt ki wajah se koi bahar nahi hota (chaaron role):
   // muddat guzar bhi gayi ho to session zinda hai, neeche
-  // muddat hamesha aagay barha di jati hai.
+  // muddat hamesha aagay barha di jati hai. Auto-Lock
+  // hamesha Never hai (managerAutoLockMinutes 0 deta hai).
   if (row.role === "manager") {
     const autoLock = await managerAutoLockMinutes(ctx);
     if (
@@ -2393,7 +2671,7 @@ async function findAuthSession(
       await db
         .update(schema.authSessions)
         .set({ revokedAt: now })
-        .where(eq(schema.authSessions.id, row.id));
+        .where(eq(schema.authSessions.tokenHash, tokenHash));
       await logSecurityEvent(ctx, {
         kind: "session_locked",
         role: "manager",
@@ -2403,9 +2681,6 @@ async function findAuthSession(
       return null;
     }
   }
-  // Har session ki muddat hamesha aagay barha do (purani
-  // 12 ghante / 30 din wali bhi): koi kabhi waqt ki wajah
-  // se bahar nahi hoga, sirf Logout par hoga.
   const roleTtl =
     SESSION_TTL_MS[row.role as SecurityRole] ?? SESSION_TTL_MS.branch;
   const renewUntil =
@@ -2426,23 +2701,24 @@ async function findAuthSession(
   return row;
 }
 
-async function hasAuthSessions(
+// Parchi band hai ya nahi (Logout / manager ne band ki):
+// band wali copy kahin bhi ho to parchi dobara zinda nahi
+// hoti, purani (legacy) parchi bhi nahi.
+async function sessionTokenRevoked(
   ctx: Ctx,
-  role: SecurityRole,
-  branchCode = "",
+  token: string,
 ): Promise<boolean> {
   const db = ctx.db<typeof schema>();
   const rows = await db
-    .select({ id: schema.authSessions.id })
+    .select({ revokedAt: schema.authSessions.revokedAt })
     .from(schema.authSessions)
     .where(
-      and(
-        eq(schema.authSessions.role, role),
-        eq(schema.authSessions.branchCode, branchCode),
+      eq(
+        schema.authSessions.tokenHash,
+        await sha256(`lofty-session-token:${token}`),
       ),
-    )
-    .limit(1);
-  return rows.length > 0;
+    );
+  return rows.some((r) => r.revokedAt);
 }
 
 async function revokeSessions(
@@ -2471,23 +2747,26 @@ async function revokeSessions(
   return count;
 }
 
-// A login saved on a device before this security system
-// (token derived from the password hash) keeps working only
-// until the first fresh login for that role/branch — then
-// only real server sessions work, so revoke / logout-all /
-// expiry always hold. Nobody is thrown out mid-checking.
+// Purani save shuda parchi (password-hash se bani) bhi
+// andar rehti hai (owner order 2026-12-21): pehle kisi
+// doosri jagah naya login hote hi purani parchi "expired"
+// ho jati thi — woh raasta band hai. Chaaron (Owner/
+// Manager, Accounts, Store Keeper, Branch) andar rehte
+// hain jab tak khud Logout na dabayein ya manager Active
+// Sessions se band na kare / password na badle. Purani
+// parchi pehli dafa aaye to us ki copy session list mein
+// ban jati hai, taake manager usay band bhi kar sake.
 async function managerAuthKind(
   ctx: Ctx,
   token: string,
 ): Promise<"session" | "legacy" | null> {
   const session = await findAuthSession(ctx, token);
   if (session?.role === "manager") return "session";
-  if (
-    token &&
-    token === (await managerSessionToken(ctx)) &&
-    !(await hasAuthSessions(ctx, "manager"))
-  )
+  if (token && token === (await managerSessionToken(ctx))) {
+    if (await sessionTokenRevoked(ctx, token)) return null;
+    await insertAuthSessionRow(ctx, token, "manager", "", "");
     return "legacy";
+  }
   return null;
 }
 
@@ -2497,12 +2776,11 @@ async function accountsAuthKind(
 ): Promise<"session" | "legacy" | null> {
   const session = await findAuthSession(ctx, token);
   if (session?.role === "accounts") return "session";
-  if (
-    token &&
-    token === (await accountsSessionToken(ctx)) &&
-    !(await hasAuthSessions(ctx, "accounts"))
-  )
+  if (token && token === (await accountsSessionToken(ctx))) {
+    if (await sessionTokenRevoked(ctx, token)) return null;
+    await insertAuthSessionRow(ctx, token, "accounts", "", "");
     return "legacy";
+  }
   return null;
 }
 
@@ -2512,12 +2790,11 @@ async function storeAuthKind(
 ): Promise<"session" | "legacy" | null> {
   const session = await findAuthSession(ctx, token);
   if (session?.role === "store") return "session";
-  if (
-    token &&
-    token === (await storeSessionToken(ctx)) &&
-    !(await hasAuthSessions(ctx, "store"))
-  )
+  if (token && token === (await storeSessionToken(ctx))) {
+    if (await sessionTokenRevoked(ctx, token)) return null;
+    await insertAuthSessionRow(ctx, token, "store", "", "");
     return "legacy";
+  }
   return null;
 }
 
@@ -2529,12 +2806,11 @@ async function branchAuthKind(
   const session = await findAuthSession(ctx, token);
   if (session?.role === "branch" && session.branchCode === branch.code)
     return "session";
-  if (
-    token &&
-    token === (await sessionToken(ctx, branch)) &&
-    !(await hasAuthSessions(ctx, "branch", branch.code))
-  )
+  if (token && token === (await sessionToken(ctx, branch))) {
+    if (await sessionTokenRevoked(ctx, token)) return null;
+    await insertAuthSessionRow(ctx, token, "branch", branch.code, "");
     return "legacy";
+  }
   return null;
 }
 
@@ -2762,6 +3038,42 @@ function requireDayKey(key: string, label: string): string {
   return key;
 }
 
+// Poora check v288 band (locked): aane wali tareekh par
+// kharcha / waste / refund / haazri / inventory nahi
+// banti — pehle 2999 ki tareekh bhi save ho jati thi aur
+// woh entry report mein kabhi nazar hi nahi aati thi
+// (paisa ghayab jaisa). Aaj ya peeche ki tareekh hi
+// chalegi, phone + computer dono par aisa hi.
+function requireNotFutureDayKey(key: string, label: string): string {
+  const day = requireDayKey(key, label);
+  if (day > bahrainDayKey(new Date())) {
+    throw new Error(
+      `${label[0]?.toUpperCase() ?? ""}${label.slice(1)} date cannot be in the future. Pick today or an earlier date — nothing was saved.`,
+    );
+  }
+  // Poora check v289 band: bohat purani ghalat tareekh
+  // (maslan 0202-12-21, saal likhne mein galti) bhi nahi
+  // banti — woh entry kisi report mein kabhi nazar nahi
+  // aati thi, paisa ghayab jaisa. 2020 se pehle ki
+  // tareekh saaf galti ke saath rukti hai.
+  if (day < "2020-01-01") {
+    throw new Error(
+      `${label[0]?.toUpperCase() ?? ""}${label.slice(1)} date is too old. Check the year and pick the real date — nothing was saved.`,
+    );
+  }
+  return day;
+}
+
+// Poora check v288 band: dohra naam band — menu, category,
+// dukaan, paisay wala dabba aur godam stock mein dohra
+// naam pehle se rukta tha, lekin supplier, staff aur
+// dukaan stock mein wohi naam do baar ban jata tha (do
+// linein, hisaab do jagah bikhra). Ab wohi rok yahan bhi.
+function sameRecordName(a: string, b: string): boolean {
+  const norm = (v: string) => v.trim().replace(/\s+/g, " ").toLowerCase();
+  return norm(a) === norm(b);
+}
+
 async function requireBranchCode(
   ctx: Ctx,
   code: string,
@@ -2831,10 +3143,24 @@ function qtyMilliLabel(milli: number): string {
 
 // Plain number only ("12", "2.5") -> milli; anything with letters
 // or empty -> null. This is the Used-calculation test.
+// Poora check v287 band: likhi hui ginti ki had band hai —
+// 10 lakh (1,000,000) se zyada ginti saaf galti ke saath
+// rukti hai. Pehle bohat lambi ginti (maslan 30 hindsay)
+// database ki had se bahar jaa kar ajeeb galti deti thi aur
+// bina internet wali entry hamesha pending atak sakti thi.
+const MAX_QUANTITY_MILLI = 1000000000;
+function checkedQuantityMilli(milli: number): number {
+  if (!Number.isFinite(milli) || milli > MAX_QUANTITY_MILLI) {
+    throw new Error(
+      "Quantity is too big. Write the real quantity, e.g. 10 kg or 2 box.",
+    );
+  }
+  return milli;
+}
 function pureQuantityMilli(text: string): number | null {
   const t = text.trim();
   if (!/^(?:\d+(?:\.\d{1,3})?|\.\d{1,3})$/.test(t)) return null;
-  return Math.round(Number(t) * 1000);
+  return checkedQuantityMilli(Math.round(Number(t) * 1000));
 }
 
 // Leading number of a written quantity ("10 kg" -> 10000,
@@ -2842,16 +3168,18 @@ function pureQuantityMilli(text: string): number | null {
 function leadingQuantityMilli(text: string): number | null {
   const match = text.trim().match(/^(?:\d+(?:\.\d{1,3})?|\.\d{1,3})/);
   if (!match) return null;
-  return Math.round(Number(match[0]) * 1000);
+  return checkedQuantityMilli(Math.round(Number(match[0]) * 1000));
 }
 
 // Received quantity written in parts ("2 box + 3 box", from more
 // than one arrival the same day) adds up part by part; a single
 // written quantity ("10 kg") is just its leading number.
 function receivedMilliFromText(text: string): number {
-  return text
-    .split("+")
-    .reduce((sum, part) => sum + (leadingQuantityMilli(part) ?? 0), 0);
+  return checkedQuantityMilli(
+    text
+      .split("+")
+      .reduce((sum, part) => sum + (leadingQuantityMilli(part) ?? 0), 0),
+  );
 }
 
 const inventorySheetLineSchema = z.object({
@@ -3651,10 +3979,13 @@ async function saveReceivedConfirm(
     createdAt: at,
   });
   for (const { item, receivedMilli } of entries) {
+    // Poora check v289 band: ginti database ke andar
+    // badhti hai — do jagah se ek saath samaan aaye to
+    // dono ginti judti hai, ek doosri ko kaatti nahi.
     await db
       .update(schema.stockItems)
       .set({
-        quantityMilli: item.quantityMilli + receivedMilli,
+        quantityMilli: sql`quantity_milli + ${receivedMilli}`,
         updatedAt: new Date(),
       })
       .where(eq(schema.stockItems.id, item.id));
@@ -4169,7 +4500,15 @@ async function checkApprovalCodeLimited(
 // (••••) — the code itself never reaches or shows on the branch
 // screen. A correct code approves the request and the branch
 // cancel reason options open; voiding/cancelling with the written
-// reason consumes the approval. Requests die after 15 minutes.
+// reason consumes the approval. Void / Cancel requests die
+// after 15 minutes; Cash Out short/over requests never
+// expire (owner order 2026-12-21: manager haan kar de to
+// khabar aur Cash Out bill data gayab na ho — pehle 15
+// minute baad approved request bhi expired ho jata tha,
+// khabar bhi gayab aur Cash Out Bills mein data bhi nahi;
+// bill tab banta hai jab branch Finish Cash Out dabaye,
+// is liye intezaar wala / manager-approved Cash Out waqt
+// guzarne par bhi rehta hai).
 // The bill row's status says which kind it is: paid = void,
 // open = running-order cancel.
 // Cash Out short/over (owner rule 2026-12-16) uses the same
@@ -4214,6 +4553,7 @@ async function loadVoidApproval(
   const row = rows[0] ?? null;
   if (
     row &&
+    row.kind !== "cashout" &&
     (row.status === "pending" || row.status === "approved") &&
     Date.now() - row.createdAt.getTime() > VOID_APPROVAL_TTL_MS
   ) {
@@ -5172,8 +5512,9 @@ async function loadPaymentMethods(ctx: Ctx): Promise<PaymentMethod[]> {
         typeof (entry as PaymentMethod).name === "string"
           ? (entry as PaymentMethod).name.trim().slice(0, 30)
           : "";
-      if (!name || seen.has(name.toLowerCase())) continue;
-      seen.add(name.toLowerCase());
+      const seenKey = name.replace(/\s+/g, " ").toLowerCase();
+      if (!name || seen.has(seenKey)) continue;
+      seen.add(seenKey);
       methods.push({
         name,
         active: (entry as PaymentMethod).active !== false,
@@ -5258,6 +5599,84 @@ async function loadNotificationSettings(
   }
   return structuredClone(DEFAULT_NOTIFICATION_SETTINGS);
 }
+
+// Themes (owner order 2026-12-21: "Dalo" — rang wala option
+// sirf malik wali setting mein; dukaan ke liye alag setting,
+// malik ke liye alag setting, saare rang; phir usi din:
+// pehli screen ke liye bhi wohi rang, us ka option bhi
+// udhar do, neeche Save wala dabba rakho — rang dabaa kar
+// Save karein to phir lage). Teen alag rang save hote hain:
+// mainTheme (login se pehle wali pehli screen — tasveer
+// wali screen, teen lakeeron wala hissa, chaaron login
+// page), ownerTheme (Owner / Manager, Accounts aur Store
+// Keeper ki screen) aur branchTheme (har branch ki screen).
+// Setting sirf Owner / Manager badal sakta hai (My Profile >
+// Themes); branch, Accounts aur Store Keeper sirf parhte hain,
+// badal nahi sakte. Server par save (settings key
+// themeSettingsJson) taake har phone aur computer par wahi
+// rang aaye aur logout / reload / restart ke baad bhi rahe.
+// Pehle se Lofty Green teenon taraf — jab tak malik na
+// badle, sab waisa hi hara sona wala look rehta hai.
+const themeIdSchema = z.enum([
+  "green",
+  "blue",
+  "sky",
+  "teal",
+  "purple",
+  "pink",
+  "red",
+  "orange",
+  "yellow",
+  "brown",
+  "black",
+  "white",
+]);
+const themeSettingsSchema = z.object({
+  // Purani queue wali save mein mainTheme / locked na ho to
+  // hara / band khula maan kar save ho jata hai, queue
+  // atakti nahi.
+  mainTheme: themeIdSchema.default("green"),
+  ownerTheme: themeIdSchema,
+  branchTheme: themeIdSchema,
+  // Band (owner order 2026-12-21): band laga ho to rang
+  // wapas nahi hilta — server bhi rang badalna rok deta
+  // hai jab tak band khul kar save na ho jaye. Band sirf
+  // Owner / Manager ki Themes screen mein hai, dukaan
+  // wali screen par kahin nahi dikhta.
+  locked: z.boolean().default(false),
+});
+type ThemeSettings = z.infer<typeof themeSettingsSchema>;
+const DEFAULT_THEME_SETTINGS: ThemeSettings = {
+  mainTheme: "green",
+  ownerTheme: "green",
+  branchTheme: "green",
+  locked: false,
+};
+
+async function loadThemeSettings(ctx: Ctx): Promise<ThemeSettings> {
+  const raw = await storedSetting(ctx, "themeSettingsJson");
+  if (!raw) return { ...DEFAULT_THEME_SETTINGS };
+  // Har taraf alag parhi jati hai — ek hisa kharab ya ajnabi
+  // ho to sirf wahi Lofty Green aata hai, dusri taraf ka save
+  // shuda rang waisa hi rehta hai.
+  try {
+    const stored = JSON.parse(raw) as Record<string, unknown>;
+    if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+      const main = themeIdSchema.safeParse(stored.mainTheme);
+      const owner = themeIdSchema.safeParse(stored.ownerTheme);
+      const branch = themeIdSchema.safeParse(stored.branchTheme);
+      return {
+        mainTheme: main.success ? main.data : "green",
+        ownerTheme: owner.success ? owner.data : "green",
+        branchTheme: branch.success ? branch.data : "green",
+        locked: stored.locked === true,
+      };
+    }
+  } catch {
+    /* unreadable saved value falls back to Lofty Green */
+  }
+  return { ...DEFAULT_THEME_SETTINGS };
+}
 const BACKUP_TABLES: { name: string; table: unknown }[] = [
   { name: "categories", table: schema.categories },
   { name: "items", table: schema.items },
@@ -5280,6 +5699,12 @@ const BACKUP_TABLES: { name: string; table: unknown }[] = [
   { name: "dailyInventorySheets", table: schema.dailyInventorySheets },
   { name: "dailyInventoryLines", table: schema.dailyInventoryLines },
   { name: "inventoryCatalog", table: schema.inventoryCatalog },
+  // Poora check v281 band: additionalOrders bhi copy mein
+  // hai — pehle ye hisa copy se bahar tha, wapas daalne
+  // par is ka purana kaam waisa hi para rehta tha. Purani
+  // copy mein ye hisa na ho to wapas daalne par ye waisa
+  // hi rehta hai, kuch mit-ta nahi.
+  { name: "additionalOrders", table: schema.additionalOrders },
   { name: "inventoryReceipts", table: schema.inventoryReceipts },
   { name: "storeStockItems", table: schema.storeStockItems },
   { name: "purchaseRequests", table: schema.purchaseRequests },
@@ -5293,6 +5718,13 @@ const BACKUP_DATE_KEYS = new Set([
   "editedAt",
   "receivedAt",
   "punchedAt",
+  // Pickup waqt (poora check v280): ye do date backup file
+  // mein string ban kar aate thay aur wapas laane par date
+  // nahi bante thay — Pickup screen par waqt kharab / error
+  // aa sakta tha. Ab ye bhi date ban kar hi wapas aate hain,
+  // band hai, wapas nahi hile ga.
+  "pickupReadyAt",
+  "pickupDoneAt",
 ]);
 
 // Automatic online backups (owner rule 2026-12-17): only two
@@ -5310,12 +5742,68 @@ const BACKUP_DATE_KEYS = new Set([
 // the original VAT TRN: the saved branch list, the saved VAT
 // number and old Cash Out snapshots inside it get the demo
 // numbers before the file is made, downloaded or restored.
+//
+// Poora check v287 band: code/password backup mein kabhi
+// nahi jaata, aur purani copy wapas daalne par aaj ka
+// code/password waisa hi rehta hai — screen yehi bolti hai
+// aur ab ye sach hai. Pehle settings wali fehrist poori ki
+// poori copy mein jaati thi: manager/accounts/store ka
+// password (mohar wala), dukaan ka password, worker PIN,
+// manzoori wala code — purani copy wapas daalte hi purana
+// password wapas aa jata tha aur naya password kaam band
+// kar sakta tha, manager bahar band ho sakta tha. Login
+// wala Gmail/phone bhi saath band hai, warna password aaj
+// ka aur Gmail purana ho kar login toot sakta tha. Data
+// file wala nishan (dataEpoch) bhi copy mein nahi jaata aur
+// wapas daalne par nahi badalta: pehle nishan badalne par
+// device ki mehfooz copy (journal) copy ke baad walay bill
+// dobara bhej kar wapas la sakti thi — jo data manager ne
+// copy se peeche kiya tha woh khud wapas aa jata tha.
+const BACKUP_CREDENTIAL_SETTING_KEYS = new Set([
+  "managerPassword",
+  "managerEmail",
+  "managerPhone",
+  "accountsPassword",
+  "accountsEmail",
+  "accountsPhone",
+  "storePassword",
+  "storeEmail",
+  "storePhone",
+  "clearNotificationsPassword",
+  "dataEpoch",
+]);
+const BACKUP_CREDENTIAL_SETTING_PREFIXES = [
+  // Shift band wali parchiyan backup mein nahi jaatein —
+  // purani copy wapas daalne par woh kisi shift ko
+  // band nahi karti (poora check v289).
+  "shiftClaim:",
+  "branchPw:",
+  "branchEmail:",
+  "branchPhone:",
+  "workerPin:",
+  "managerCode:",
+];
+function isBackupCredentialSettingKey(key: unknown): boolean {
+  return (
+    typeof key === "string" &&
+    (BACKUP_CREDENTIAL_SETTING_KEYS.has(key) ||
+      BACKUP_CREDENTIAL_SETTING_PREFIXES.some((p) => key.startsWith(p)))
+  );
+}
 function scrubBranchPhonesInTables(
   tables: Record<string, unknown>,
 ): Record<string, unknown> {
   const settings = tables["settings"];
   if (Array.isArray(settings)) {
-    for (const row of settings) {
+    tables["settings"] = settings.filter(
+      (row) =>
+        !(
+          typeof row === "object" &&
+          row !== null &&
+          isBackupCredentialSettingKey((row as { key?: unknown }).key)
+        ),
+    );
+    for (const row of tables["settings"] as unknown[]) {
       if (
         typeof row === "object" &&
         row !== null &&
@@ -5393,12 +5881,17 @@ async function buildFullBackup(
 ): Promise<{ content: string; totalRecords: number; createdAt: Date }> {
   const db = ctx.db<typeof schema>();
   const tables: Record<string, unknown[]> = {};
-  let totalRecords = 0;
   for (const { name, table } of BACKUP_TABLES) {
     const rows = await db.select().from(table as typeof schema.bills);
     tables[name] = rows;
-    totalRecords += rows.length;
   }
+  // Ginti wohi jo file mein asal jaata hai (code/password
+  // wali setting file mein hai hi nahi — v287 band).
+  const scrubbed = scrubBranchPhonesInTables(tables);
+  const totalRecords = Object.values(scrubbed).reduce<number>(
+    (sum, rows) => sum + (Array.isArray(rows) ? rows.length : 0),
+    0,
+  );
   const now = new Date();
   return {
     content: JSON.stringify({
@@ -5406,7 +5899,7 @@ async function buildFullBackup(
       kind: "full-backup",
       version: 1,
       createdAt: now.toISOString(),
-      tables: scrubBranchPhonesInTables(tables),
+      tables: scrubbed,
     }),
     totalRecords,
     createdAt: now,
@@ -5624,28 +6117,120 @@ async function restoreBackupTables(
 ): Promise<number> {
   tables = scrubBranchPhonesInTables(tables);
   const db = ctx.db<typeof schema>();
+  // Poora check v280 — backup wapas laana band (locked):
+  // pehle poori file check hoti hai, phir hi kuch mit-ta hai.
+  // Pehle saara data pehle mit jata tha aur kharab file
+  // (galat shakal, dohra number, kharab date) beech mein ruk
+  // jati thi — data gaya. Ab kharab file saaf mana hoti hai
+  // aur maujooda data bilkul nahi hilta. Jo hisa file mein
+  // hai hi nahi (purani file) woh bhi nahi mit-ta — sirf
+  // file walay hisay badalte hain. Ye band hai, wapas nahi
+  // hile ga jab tak owner na kahe.
+  const badFile = () => {
+    throw new Error(
+      "This backup file is damaged, so nothing was restored and no data was changed. Choose a good Lofty POS backup file.",
+    );
+  };
+  const prepared: {
+    table: unknown;
+    rows: Record<string, unknown>[];
+  }[] = [];
   let totalRecords = 0;
-  // Clear in reverse order, then bring every table back. The
-  // daily_backups table is not a backup table, so restoring
-  // never wipes the saved daily backups.
-  for (const { table } of [...BACKUP_TABLES].reverse()) {
+  for (const { name, table } of BACKUP_TABLES) {
+    if (!(name in tables)) continue;
+    const raw = tables[name];
+    if (!Array.isArray(raw)) badFile();
+    const columns = table as Record<
+      string,
+      { dataType?: string; notNull?: boolean; hasDefault?: boolean }
+    >;
+    const columnNames = Object.keys(columns).filter(
+      (k) => typeof columns[k] === "object" && columns[k] !== null,
+    );
+    const seenIds = new Set<unknown>();
+    const seenUnique = new Set<string>();
+    const rows: Record<string, unknown>[] = [];
+    for (const row of raw as unknown[]) {
+      if (typeof row !== "object" || row === null || Array.isArray(row))
+        badFile();
+      const src = row as Record<string, unknown>;
+      const out: Record<string, unknown> = {};
+      for (const key of columnNames) {
+        if (!(key in src)) continue;
+        const value = src[key];
+        const col = columns[key];
+        if (value === null) {
+          if (col?.notNull) badFile();
+          out[key] = null;
+          continue;
+        }
+        if (col?.dataType === "date" || BACKUP_DATE_KEYS.has(key)) {
+          const d =
+            typeof value === "string" || typeof value === "number"
+              ? new Date(value)
+              : new Date(Number.NaN);
+          if (Number.isNaN(d.getTime())) badFile();
+          out[key] = d;
+        } else if (col?.dataType === "number") {
+          if (typeof value !== "number" || !Number.isFinite(value))
+            badFile();
+          out[key] = value;
+        } else if (col?.dataType === "string") {
+          if (typeof value !== "string") badFile();
+          out[key] = value;
+        } else {
+          out[key] = value;
+        }
+      }
+      for (const key of columnNames) {
+        const col = columns[key];
+        if (col?.notNull && !col.hasDefault && !(key in out)) badFile();
+      }
+      if ("id" in out) {
+        if (seenIds.has(out.id)) badFile();
+        seenIds.add(out.id);
+      }
+      if (name === "settings" && "key" in out) {
+        if (seenIds.has(`key:${String(out.key)}`)) badFile();
+        seenIds.add(`key:${String(out.key)}`);
+      }
+      // Do jagah ek hi cheez do baar nahi aa sakti (database
+      // ki bandish): staff ki ek din ki haazri, dukaan ki ek
+      // din ki inventory sheet.
+      const uniqueKey =
+        name === "attendance"
+          ? `${String(out.staffId)}|${String(out.attDate)}`
+          : name === "dailyInventorySheets"
+            ? `${String(out.branchCode)}|${String(out.invDate)}`
+            : "";
+      if (uniqueKey) {
+        if (seenUnique.has(uniqueKey)) badFile();
+        seenUnique.add(uniqueKey);
+      }
+      rows.push(out);
+    }
+    prepared.push({ table, rows });
+    totalRecords += rows.length;
+  }
+  if (prepared.length === 0) badFile();
+  // Poora check v287 band: aaj ka code/password, login wala
+  // Gmail/phone aur data file wala nishan pehle mehfooz kar
+  // lo — file walay hisay badalne ke baad ye waisay hi wapas
+  // lag jate hain. Purani file mein ye cheezein hon bhi to
+  // oopar scrub mein nikal chuki hain, purana password kabhi
+  // wapas nahi aata, manager bahar band nahi hota, aur
+  // device ki mehfooz copy copy ke baad wala data dobara
+  // nahi laati.
+  const keptSettings = (await db.select().from(schema.settings)).filter(
+    (row) => isBackupCredentialSettingKey(row.key),
+  );
+  // Check poora: ab file walay hisay badlo. daily_backups
+  // backup hisa nahi hai, is liye saved backups kabhi nahi
+  // mit-te.
+  for (const { table } of [...prepared].reverse()) {
     await db.delete(table as typeof schema.bills);
   }
-  for (const { name, table } of BACKUP_TABLES) {
-    const raw = tables[name];
-    if (!Array.isArray(raw)) continue;
-    const rows = raw.map((row) => {
-      const out: Record<string, unknown> = {};
-      for (const [key, value] of Object.entries(
-        row as Record<string, unknown>,
-      )) {
-        out[key] =
-          BACKUP_DATE_KEYS.has(key) && typeof value === "string"
-            ? new Date(value)
-            : value;
-      }
-      return out;
-    });
+  for (const { table, rows } of prepared) {
     for (let i = 0; i < rows.length; i += 100) {
       await db
         .insert(table as typeof schema.bills)
@@ -5653,13 +6238,28 @@ async function restoreBackupTables(
           rows.slice(i, i + 100) as (typeof schema.bills.$inferInsert)[],
         );
     }
-    totalRecords += rows.length;
   }
-  // Security (owner order 2026-12-18): a restore brings back
-  // old passwords, so every other login session ends and the
-  // restore itself lands in Security Events. The audit log,
-  // sessions and two-factor secret are not backup tables, so
-  // a restore never wipes or revives them.
+  for (const row of keptSettings) {
+    await db
+      .insert(schema.settings)
+      .values({ key: row.key, value: row.value })
+      .onConflictDoUpdate({
+        target: schema.settings.key,
+        set: { value: row.value },
+      });
+  }
+  // Poora check v289 band: backup wapas laane ke baad purani
+  // shift wali parchiyan saaf — wapas aaya hua data apni
+  // Cash In / Cash Out khud band nahi karta.
+  await db
+    .delete(schema.settings)
+    .where(sql`key LIKE 'shiftClaim:%'`);
+  // Security (owner order 2026-12-18): every other login
+  // session ends on a restore and the restore itself lands
+  // in Security Events. The audit log, sessions and
+  // two-factor secret are not backup tables, so a restore
+  // never wipes or revives them; codes/passwords stay as
+  // they are now (v287 band above).
   const keep = keepToken ? await findAuthSession(ctx, keepToken) : null;
   await revokeSessions(ctx, { exceptId: keep?.id });
   await logSecurityEvent(ctx, {
@@ -5872,6 +6472,68 @@ async function buildNotifications(
     }
   }
 
+  // ---- Cash Out manager-approved, branch Finish baaki
+  // (owner order 2026-12-21): manager haan kar de to khabar
+  // gayab nahi hoti. Pehle khabar sirf pending par thi;
+  // manager approve karte hi woh hat jati thi aur saved
+  // bill wali khabar tab aati thi jab branch Finish Cash
+  // Out dabaye — beech mein khabar bhi gayab, Cash Out
+  // Bills mein data bhi gayab. Ab approved Cash Out ki
+  // khabar rehti hai (Manager + Accounts, Cash Out qism
+  // mein, dabane par Cash Out Bills khulta hai jahan yehi
+  // data dikhta hai), aur Finish par saved bill wali
+  // khabar us ki jagah le leti hai — ek Cash Out, ek
+  // khabar, kabhi gayab nahi. Waqt approval ka hai taake
+  // nayi khabar sab se oopar rahe.
+  if (!isStore) {
+    const approvedRows = await db
+      .select()
+      .from(schema.voidApprovals)
+      .where(
+        and(
+          eq(schema.voidApprovals.kind, "cashout"),
+          eq(schema.voidApprovals.status, "approved"),
+        ),
+      )
+      .orderBy(desc(schema.voidApprovals.id))
+      .limit(20);
+    if (approvedRows.length) {
+      const recentSummaries = await db
+        .select()
+        .from(schema.cashSummaries)
+        .orderBy(desc(schema.cashSummaries.id))
+        .limit(60);
+      for (const r of approvedRows) {
+        const alreadySaved = recentSummaries.some(
+          (sum) =>
+            sum.branchCode === r.branchCode &&
+            sum.countedFils === r.countedFils &&
+            sum.expectedFils === r.expectedFils &&
+            sum.differenceFils === r.differenceFils &&
+            sum.createdAt.getTime() >=
+              r.createdAt.getTime() - 10 * 60 * 1000,
+        );
+        if (alreadySaved) continue;
+        const shortOver =
+          r.differenceFils < 0
+            ? `SHORT by ${bdLabel(r.differenceFils)}`
+            : `OVER by ${bdLabel(r.differenceFils)}`;
+        push({
+          id: `cashout-approved:${r.id}`,
+          kind: "cashout-approved",
+          priority: "urgent",
+          title: `${branchNameOf(r.branchCode, branches)} Branch Cash Out ${shortOver} — Manager approved`,
+          detail: `${branchLabel(r.branchCode)} · Counted ${bdLabel(r.countedFils)} · Expected ${bdLabel(r.expectedFils)} · Manager approved — waiting for the branch to press Finish Cash Out. This notification and the Cash Out data stay here; the full Cash Out bill saves in Cash Out Bills on Finish.${r.reasonOption ? ` Reason: ${r.reasonOption}.` : ""}${r.managerReason.trim() ? ` ${r.managerReason.trim()}` : ""}`,
+          branchCode: r.branchCode,
+          branchName: branchNameOf(r.branchCode, branches),
+          target: "cashout",
+          amountFils: r.differenceFils,
+          createdAt: r.updatedAt.toISOString(),
+        });
+      }
+    }
+  }
+
   // ---- Security alerts (manager only, owner order
   // 2026-12-18): failed/locked logins, password/code changes,
   // two-factor on/off, refused Clear Notifications and
@@ -5953,12 +6615,18 @@ async function buildNotifications(
             ? row.lastOfflineAt
             : null;
       if (offlineAt && offlineAt.getTime() > weekAgoMs) {
+        // Last seen isi band honay se pehle ki aakhri heartbeat
+        // hai (offlineAt se ek minute pehle) — maujooda
+        // lastSeenAt nahi, woh baad ki heartbeats se aage badh
+        // jata tha aur band wali khabar mein online se baad ka
+        // waqt likha aata tha (owner tasveer 2026-12-20:
+        // offline 11:35, Last seen 11:45).
         push({
           id: `branch-offline:${row.branchCode}:${offlineAt.getTime()}`,
           kind: "branch-offline",
           priority: "urgent",
           title: `${name} Branch is offline`,
-          detail: `${branchLabel(row.branchCode)} · Last seen ${bhTime(row.lastSeenAt)}`,
+          detail: `${branchLabel(row.branchCode)} · Last seen ${bhTime(new Date(offlineAt.getTime() - BRANCH_OFFLINE_AFTER_MS))}`,
           branchCode: row.branchCode,
           branchName: name,
           target: "branches",
@@ -6053,12 +6721,29 @@ async function buildNotifications(
   }
   if (!isStore) {
     // ---- Void / cancelled bills today, running orders open ----
-    const billRowsToday = await db
-      .select()
-      .from(schema.bills)
-      .where(inArray(schema.bills.status, ["void", "cancelled", "open"]))
-      .orderBy(desc(schema.bills.id))
-      .limit(200);
+    // Poora check v289 band: aaj ke Void / Cancelled aur
+    // Running Orders ki ginti poori hai — pehle teeno ek hi
+    // 200 wali fehrist mein thay, bheed mein ginti kam
+    // dikhti thi.
+    const billRowsToday = [
+      ...(await db
+        .select()
+        .from(schema.bills)
+        .where(eq(schema.bills.status, "void"))
+        .orderBy(desc(schema.bills.id))),
+      ...(await db
+        .select()
+        .from(schema.bills)
+        .where(eq(schema.bills.status, "cancelled"))
+        .orderBy(desc(schema.bills.id))),
+      ...(await db
+        .select()
+        .from(schema.bills)
+        .where(eq(schema.bills.status, "open"))
+        .orderBy(desc(schema.bills.id))),
+    ].filter(
+      (b) => b.status === "open" || bahrainDayKey(b.closedAt ?? b.createdAt) === todayKey,
+    );
     const todayOf = (b: (typeof billRowsToday)[number]) =>
       bahrainDayKey(b.closedAt ?? b.createdAt) === todayKey;
     const groupBills = (
@@ -6094,16 +6779,16 @@ async function buildNotifications(
     const openRows = billRowsToday.filter((b) => b.status === "open");
     if (openRows.length) {
       const total = openRows.reduce((sum, b) => sum + b.totalFils, 0);
-      const oldest = openRows[openRows.length - 1];
+      const newestOpen = openRows[0];
       push({
-        id: `running:${openRows.length}:${oldest?.id ?? 0}`,
+        id: `running:${openRows.length}:${newestOpen?.id ?? 0}`,
         kind: "running-orders",
         priority: "info",
         title: `Running Orders open — ${openRows.length}`,
         detail: `${bdLabel(total)} unpaid · ${[...new Set(openRows.map((b) => branchLabel(b.branchCode)))].join(", ")}`,
         target: isManager ? "running" : "bills",
         amountFils: total,
-        createdAt: (oldest?.createdAt ?? todayStart).toISOString(),
+        createdAt: (newestOpen?.createdAt ?? todayStart).toISOString(),
       });
     }
 
@@ -6181,8 +6866,7 @@ async function buildNotifications(
       .select()
       .from(schema.wasteLog)
       .where(eq(schema.wasteLog.wasteDate, todayKey))
-      .orderBy(desc(schema.wasteLog.id))
-      .limit(50);
+      .orderBy(desc(schema.wasteLog.id));
     if (wasteRows.length) {
       const total = wasteRows.reduce((sum, w) => sum + w.lossFils, 0);
       push({
@@ -6203,8 +6887,7 @@ async function buildNotifications(
         .select()
         .from(schema.managerExpenses)
         .where(eq(schema.managerExpenses.expenseDate, todayKey))
-        .orderBy(desc(schema.managerExpenses.id))
-        .limit(50);
+        .orderBy(desc(schema.managerExpenses.id));
       if (expenseRows.length) {
         const total = expenseRows.reduce((sum, e) => sum + e.amountFils, 0);
         push({
@@ -6512,7 +7195,7 @@ async function buildNotifications(
   // order, descending, for Manager, Accounts and Store Keeper
   // alike; priority only colours the card and rings the bell,
   // it never moves an older notification above a newer one.
-  list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  list.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   return list.slice(0, 80);
 }
 
@@ -7164,6 +7847,7 @@ export const Actions = {
     description:
       "Saves the logged-in branch's receipt and printer settings; only that branch's counter is affected. Print tools and print log stay in the branch Settings.",
     request: z.object({
+      clientRef: clientRefField,
       ...branchAuth,
       settings: printerSettingsSchema,
       clientCreatedAt: clientCreatedAtField,
@@ -7171,6 +7855,13 @@ export const Actions = {
     response: z.object({ settings: printerSettingsSchema }),
     async handler(ctx, args) {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
+      // Poora check v285 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, purani haalat nayi ko peeche nahi karti,
+      // "not found" par pending nahi atkta.
+      const doneV285 = await storedClientRefResult<{ settings: z.infer<typeof printerSettingsSchema> }>(ctx, "savePrinterSettings", args.clientRef);
+      if (doneV285) return doneV285;
       await requireCashInForEntry(ctx, branch, args.clientCreatedAt);
       const db = ctx.db<typeof schema>();
       await db
@@ -7184,7 +7875,9 @@ export const Actions = {
           set: { value: JSON.stringify(args.settings) },
         });
       ctx.invalidateQueries();
-      return { settings: args.settings };
+      const resultV285 = { settings: args.settings };
+      await saveClientRefResult(ctx, "savePrinterSettings", args.clientRef, resultV285);
+      return resultV285;
     },
   }),
 
@@ -7223,6 +7916,7 @@ export const Actions = {
     description:
       "Owner / Manager > Branch Settings: saves one chosen branch's home options setting (which of its 16 branch home options show or stay hidden); only that branch is affected and the setting stays saved when reopened. Pickup Dashboard starts OFF on every branch (owner order 2026-12-20: closed from the branch page and its work closed too, setting saved here) — turning it ON here brings the tile and its work back for that branch.",
     request: z.object({
+      clientRef: clientRefField,
       ...managerAuth,
       branchCode: z.string().trim().min(1).max(10),
       settings: branchTileSettingsSchema,
@@ -7230,6 +7924,13 @@ export const Actions = {
     response: z.object({ settings: branchTileSettingsSchema }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v285 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, purani haalat nayi ko peeche nahi karti,
+      // "not found" par pending nahi atkta.
+      const doneV285 = await storedClientRefResult<{ settings: z.infer<typeof branchTileSettingsSchema> }>(ctx, "saveManagerBranchTileSettings", args.clientRef);
+      if (doneV285) return doneV285;
       const branch = await findBranch(ctx, args.branchCode);
       const settings = cleanBranchTileSettings(args.settings, true);
       const db = ctx.db<typeof schema>();
@@ -7244,7 +7945,9 @@ export const Actions = {
           set: { value: JSON.stringify(settings) },
         });
       ctx.invalidateQueries();
-      return { settings };
+      const resultV285 = { settings };
+      await saveClientRefResult(ctx, "saveManagerBranchTileSettings", args.clientRef, resultV285);
+      return resultV285;
     },
   }),
 
@@ -7268,6 +7971,9 @@ export const Actions = {
         billBase: z.number(),
       }),
       paymentMethods: z.array(paymentMethodSchema),
+      // Data-file nishan (v274): device isay dekh kar pehchanta
+      // hai ke server ki data file nayi bani hai ya wahi hai.
+      dataEpoch: z.string(),
     }),
     async handler(ctx) {
       const db = ctx.db<typeof schema>();
@@ -7294,6 +8000,7 @@ export const Actions = {
         })),
         settings: await loadSettings(ctx),
         paymentMethods: await loadPaymentMethods(ctx),
+        dataEpoch: await loadDataEpoch(ctx),
       };
     },
   }),
@@ -7305,9 +8012,26 @@ export const Actions = {
     response: z.object({ seeded: z.boolean() }),
     async handler(ctx) {
       const db = ctx.db<typeof schema>();
+      // Poora check v280 — menu ek hi dafa, band (locked):
+      // nishan lag jaye to menu kabhi khud wapas nahi aata.
+      // Pehle malik saari cheezein mita de to menu khud
+      // wapas aa jata tha, aur do jagah ek saath khulne par
+      // menu dohra bhi ho sakta tha. Ab nishan pehle lagta
+      // hai, menu sirf bilkul khaali system mein ek dafa
+      // aata hai; malik ki mitayi hui cheez wapas nahi aati.
+      if (await storedSetting(ctx, "menuSeededOnce"))
+        return { seeded: false };
       const existingItems = await db.select().from(schema.items).limit(1);
-      // Menu pehle se hai: kuch nahi hilta, kabhi nahi.
-      if (existingItems.length > 0) return { seeded: false };
+      const existingCats = await db
+        .select()
+        .from(schema.categories)
+        .limit(1);
+      if (existingItems.length > 0 || existingCats.length > 0) {
+        // Menu pehle se hai: nishan laga do, kuch nahi hilta.
+        await saveSetting(ctx, "menuSeededOnce", "1");
+        return { seeded: false };
+      }
+      await saveSetting(ctx, "menuSeededOnce", "1");
       let catSort = 0;
       for (const group of STARTER) {
         const [cat] = await db
@@ -7497,7 +8221,13 @@ export const Actions = {
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
-      const branch = await requireBranch(ctx, args.branchCode, args.token);
+      const { branch, managerRestore } = await requireBranchForVoidReplay(
+        ctx,
+        args.branchCode,
+        args.token,
+        args.clientCreatedAt,
+        args.billClientRef,
+      );
       const db = ctx.db<typeof schema>();
       if (args.id <= 0 && !args.billClientRef)
         throw new Error(
@@ -7527,9 +8257,13 @@ export const Actions = {
       // voided online meanwhile) must clear as synced, not stay
       // pending forever behind a consumed approval.
       if (bill.status === "void") return { ok: true };
-      await requireCashInForEntry(ctx, branch, args.clientCreatedAt);
+      if (!managerRestore)
+        await requireCashInForEntry(ctx, branch, args.clientCreatedAt);
       let reasonOption = args.reasonOption;
-      if (args.approvalId > 0) {
+      if (managerRestore) {
+        // Manager apna pehle manzoor kiya void wapas la raha
+        // hai (data file nayi bani thi) — code dobara nahi.
+      } else if (args.approvalId > 0) {
         const approval = await loadVoidApproval(ctx, args.approvalId);
         if (
           !approval ||
@@ -8152,7 +8886,7 @@ export const Actions = {
   // list by itself and nothing can go stale or double.
   listManagerNotifications: defineAction({
     description:
-      "Notifications bell with badge count in Owner/Manager, Finance/Accounts and Store Keeper (never a branch): each section gets its own related notifications — Manager: Cash Out short/over waiting, Void Bill / Cancel Order waiting for the manager code, Daily Inventory sent, Daily Inventory edited, Received Inventory, low stock, Purchase Required, refunds still to pay, supplier balance due, void/cancelled bills today, running orders, waste, expenses, staff check-in not marked, and Daily/Weekly backup notification when the full day/week data is collected; Accounts: finance notifications including the Daily/Weekly backup-complete notification (backup controls stay manager-only); Store Keeper: store notifications only (Daily Inventory sent, Daily Inventory edited, Received Inventory, stock sent waiting, low stock, Purchase Required, waste). Each notification names the section it opens on tap. Download is in the list; clearing asks the Clear Notifications password only when that password is switched ON in Notification Settings (default OFF, owner order 2026-12-20; password set in Owner/Manager My Account, manager password until a separate one is set).",
+      "Notifications bell with badge count in Owner/Manager, Finance/Accounts and Store Keeper (never a branch): each section gets its own related notifications — Manager: Cash Out short/over waiting, Cash Out short/over manager-approved waiting for the branch Finish Cash Out press (the notification stays after manager approval, owner order 2026-12-21 — it never disappears; on Finish the saved Cash Out bill notification replaces it), Void Bill / Cancel Order waiting for the manager code, Daily Inventory sent, Daily Inventory edited, Received Inventory, low stock, Purchase Required, refunds still to pay, supplier balance due, void/cancelled bills today, running orders, waste, expenses, staff check-in not marked, and Daily/Weekly backup notification when the full day/week data is collected; Accounts: finance notifications including the Daily/Weekly backup-complete notification (backup controls stay manager-only); Store Keeper: store notifications only (Daily Inventory sent, Daily Inventory edited, Received Inventory, stock sent waiting, low stock, Purchase Required, waste). Each notification names the section it opens on tap. Download is in the list; clearing asks the Clear Notifications password only when that password is switched ON in Notification Settings (default OFF, owner order 2026-12-20; password set in Owner/Manager My Account, manager password until a separate one is set).",
     request: z.object({ token: z.string().trim().min(1).max(200) }),
     response: z.object({
       role: z.enum(["manager", "accounts", "store"]),
@@ -8242,7 +8976,11 @@ export const Actions = {
       await saveSetting(
         ctx,
         `notificationsCleared:${role}`,
-        JSON.stringify([...cleared].slice(-500)),
+        // Poora check v280: saaf ki hui khabar wapas na aaye.
+        // Pehle sirf aakhri 500 yaad rehti theen; us se purani
+        // saaf khabar dobara dikh sakti thi. Ab 5000 yaad
+        // rehti hain — band hai.
+        JSON.stringify([...cleared].slice(-5000)),
       );
       await logSecurityEvent(ctx, {
         kind: "clear_notifications",
@@ -8258,12 +8996,20 @@ export const Actions = {
     description:
       "Owner/Manager only: switches the Clear Notifications password ON or OFF from Notification Settings (the gear on the Notifications page). OFF (the default) clears notifications without a password; ON makes Clear Notifications ask the Clear Notifications password set in My Account. Accounts and Store Keeper see the state but cannot change it.",
     request: z.object({
+      clientRef: clientRefField,
       token: z.string().trim().min(1).max(200),
       on: z.boolean(),
     }),
     response: z.object({ ok: z.boolean(), clearPasswordOn: z.boolean() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v285 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, purani haalat nayi ko peeche nahi karti,
+      // "not found" par pending nahi atkta.
+      const doneV285 = await storedClientRefResult<{ ok: boolean; clearPasswordOn: boolean }>(ctx, "setClearNotificationsPasswordOn", args.clientRef);
+      if (doneV285) return doneV285;
       await saveSetting(
         ctx,
         "clearNotificationsPasswordOn",
@@ -8277,7 +9023,9 @@ export const Actions = {
           ? "Clear Notifications now asks the password."
           : "Clear Notifications now clears without a password.",
       });
-      return { ok: true, clearPasswordOn: args.on };
+      const resultV285 = { ok: true, clearPasswordOn: args.on };
+      await saveClientRefResult(ctx, "setClearNotificationsPasswordOn", args.clientRef, resultV285);
+      return resultV285;
     },
   }),
 
@@ -8392,7 +9140,11 @@ export const Actions = {
         );
       }
       await clearApprovalFailures(ctx, kind, row.branchCode);
-      await db
+      // Poora check v289 band: manzoori sirf intezaar
+      // wali darkhwast par lagti hai. Manager ne mana kar
+      // diya ho ya darkhwast khatam ho gayi ho to baad
+      // wali haan usay wapas zinda nahi karti.
+      const approvedRows = await db
         .update(schema.voidApprovals)
         .set({
           // A reviewed offline Cash Out is finished work (done),
@@ -8401,7 +9153,18 @@ export const Actions = {
           dotCount: 0,
           updatedAt: new Date(),
         })
-        .where(eq(schema.voidApprovals.id, args.id));
+        .where(
+          and(
+            eq(schema.voidApprovals.id, args.id),
+            eq(schema.voidApprovals.status, "pending"),
+          ),
+        )
+        .returning({ id: schema.voidApprovals.id });
+      if (approvedRows.length === 0) {
+        throw new Error(
+          "This request is no longer waiting. The worker must press Void Bill / Cancel / Cash Out again.",
+        );
+      }
       await logSecurityEvent(ctx, {
         kind: "approval_approved",
         role: "manager",
@@ -8798,7 +9561,9 @@ export const Actions = {
           ),
         )
         .orderBy(desc(schema.bills.id))
-        .limit(100);
+        // Poora check v289 band: Running Order 100 se zyada
+        // hon to purana wala screen se gayab nahi hota.
+        .limit(500);
       const lines = await db.select().from(schema.billLines);
       const byBill = new Map<number, LineRow[]>();
       for (const line of lines) {
@@ -8861,13 +9626,25 @@ export const Actions = {
         byBill.set(line.billId, list);
       }
       const orders = rows.map((r) => toPickupOrder(r, byBill.get(r.id) ?? []));
+      // Poora check v289 band: ginti saari entry ki hai,
+      // sirf screen par aayi hui 200 ki nahi.
+      const allPickup = allRows.filter(
+        (r) =>
+          r.status === "paid" &&
+          (PICKUP_ORDER_TYPES as readonly string[]).includes(r.orderType) &&
+          (r.pickupStatus !== "picked_up" ||
+            (r.closedAt ?? r.createdAt).getTime() > hiddenUntilMs),
+      );
       return {
         orders,
-        waitingCount: orders.filter((o) => o.pickupStatus === "waiting")
+        waitingCount: allPickup.filter(
+          (r) => r.pickupStatus !== "ready" && r.pickupStatus !== "picked_up",
+        ).length,
+        readyCount: allPickup.filter((r) => r.pickupStatus === "ready")
           .length,
-        readyCount: orders.filter((o) => o.pickupStatus === "ready").length,
-        pickedUpCount: orders.filter((o) => o.pickupStatus === "picked_up")
-          .length,
+        pickedUpCount: allPickup.filter(
+          (r) => r.pickupStatus === "picked_up",
+        ).length,
       };
     },
   }),
@@ -8876,6 +9653,7 @@ export const Actions = {
     description:
       "Pickup Dashboard step for the logged-in branch (refused while Pickup Dashboard is turned off for the branch in Owner/Manager > Branch Settings — owner order 2026-12-20, its work is closed too, setting stays saved there): marks one paid Pickup / Car Pickup bill Ready (the order is made and waiting at the counter) or Picked Up (the customer took it). Picked Up can be marked straight from Waiting when the customer is already there. The step and its time save on the bill itself, so every screen and a later login see the same state. Only this branch's own paid pickup bills can be marked — another branch's bill, a Sit & Eat / Home Delivery bill, an unpaid Running order or a void bill is refused, and marking the same step twice keeps the first time.",
     request: z.object({
+      clientRef: clientRefField,
       ...branchAuth,
       id: z.number().int().min(1),
       status: z.enum(["ready", "picked_up"]),
@@ -8894,6 +9672,13 @@ export const Actions = {
       pickupStatus: "waiting" | "ready" | "picked_up";
     }> {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
+      // Poora check v285 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, purani haalat nayi ko peeche nahi karti,
+      // "not found" par pending nahi atkta.
+      const doneV285 = await storedClientRefResult<{ ok: true; id: number; pickupStatus: "waiting" | "ready" | "picked_up" }>(ctx, "setPickupStatus", args.clientRef);
+      if (doneV285) return doneV285;
       await requirePickupDashboardOn(ctx, branch);
       const db = ctx.db<typeof schema>();
       const rows = await db
@@ -8925,7 +9710,9 @@ export const Actions = {
           .set({ pickupStatus: "ready", pickupReadyAt: now })
           .where(eq(schema.bills.id, bill.id));
         ctx.invalidateQueries();
-        return { ok: true, id: bill.id, pickupStatus: "ready" };
+        const resultV285 = { ok: true as const, id: bill.id, pickupStatus: "ready" as const };
+        await saveClientRefResult(ctx, "setPickupStatus", args.clientRef, resultV285);
+        return resultV285;
       }
       if (args.status === "picked_up" && bill.pickupStatus !== "picked_up") {
         await db
@@ -8937,16 +9724,20 @@ export const Actions = {
           })
           .where(eq(schema.bills.id, bill.id));
         ctx.invalidateQueries();
-        return { ok: true, id: bill.id, pickupStatus: "picked_up" };
+        const resultV285 = { ok: true as const, id: bill.id, pickupStatus: "picked_up" as const };
+        await saveClientRefResult(ctx, "setPickupStatus", args.clientRef, resultV285);
+        return resultV285;
       }
-      return {
-        ok: true,
+      const resultV285 = {
+        ok: true as const,
         id: bill.id,
-        pickupStatus:
-          bill.pickupStatus === "ready" || bill.pickupStatus === "picked_up"
-            ? bill.pickupStatus
-            : "waiting",
+        pickupStatus: (bill.pickupStatus === "ready" ||
+        bill.pickupStatus === "picked_up"
+          ? bill.pickupStatus
+          : "waiting") as "waiting" | "ready" | "picked_up",
       };
+      await saveClientRefResult(ctx, "setPickupStatus", args.clientRef, resultV285);
+      return resultV285;
     },
   }),
 
@@ -9052,7 +9843,13 @@ export const Actions = {
         order.totalFils,
       );
       const settledAt = clientDate(args.clientCreatedAt);
-      await db
+      // Poora check v289 band: ek Running Order ek hi dafa
+      // settle hota hai. Do jagah se ek saath settle dabay
+      // to pehla wala bill number aur paisay wala tareeqa
+      // rehta hai; doosra wala wohi paid bill wapas le
+      // jaata hai — bill number dobara nahi badalta,
+      // paisay wala tareeqa peeche nahi hota.
+      const settledRows = await db
         .update(schema.bills)
         .set({
           status: "paid",
@@ -9069,7 +9866,20 @@ export const Actions = {
           shift: salesShiftOfDate(settledAt),
           closedAt: settledAt,
         })
-        .where(eq(schema.bills.id, order.id));
+        .where(
+          and(
+            eq(schema.bills.id, order.id),
+            eq(schema.bills.branchCode, branch.code),
+            eq(schema.bills.status, "open"),
+          ),
+        )
+        .returning({ id: schema.bills.id });
+      if (settledRows.length === 0) {
+        // Doosri jagah se pehle hi settle ho gaya: wohi
+        // paid bill wapas, kuch nahi hilta.
+        await snapshotIngredientUsage(ctx, order.id, branch.code);
+        return { bill: await billWithLines(ctx, order.id) };
+      }
       // Settled now: ingredient usage snapshots here, never
       // while the order was running/unpaid.
       await snapshotIngredientUsage(ctx, order.id, branch.code);
@@ -9107,7 +9917,13 @@ export const Actions = {
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
-      const branch = await requireBranch(ctx, args.branchCode, args.token);
+      const { branch, managerRestore } = await requireBranchForVoidReplay(
+        ctx,
+        args.branchCode,
+        args.token,
+        args.clientCreatedAt,
+        args.orderClientRef || args.billClientRef,
+      );
       const db = ctx.db<typeof schema>();
       const orderRef = args.orderClientRef || args.billClientRef;
       if (args.id <= 0 && !orderRef)
@@ -9130,8 +9946,11 @@ export const Actions = {
       // Already cancelled = done; a queued offline cancel
       // syncing late clears as synced (same as Void Bill).
       if (anyRows[0]?.status === "cancelled") return { ok: true };
-      await requireCashInForEntry(ctx, branch, args.clientCreatedAt);
-      if (args.approvalId > 0) {
+      if (!managerRestore)
+        await requireCashInForEntry(ctx, branch, args.clientCreatedAt);
+      if (managerRestore) {
+        // Manager restore — upar void wala hi usool.
+      } else if (args.approvalId > 0) {
         const approval = await loadVoidApproval(ctx, args.approvalId);
         if (
           !approval ||
@@ -9209,13 +10028,23 @@ export const Actions = {
       "Settles a Pay Later (On Account) bill by recording how it was finally paid: Cash or Card.",
     request: z.object({
       ...branchAuth,
-      id: z.number().int().positive(),
+      id: z.number().int().min(0),
+      // Poora check v283 band: bill ki device pehchan bhi
+      // saath aati hai — server ki data file nayi ban jaye
+      // to mehfooz copy (journal) mein ye settle bhi rehta
+      // hai aur bill ko usi pehchan se dhoondh kar paisay
+      // wala tareeqa wapas lag jata hai; purana number nayi
+      // file mein kisi aur bill ko kabhi nahi lagta.
+      billClientRef: z.string().trim().max(80).default(""),
+      clientRef: clientRefField,
       payment: z.enum(["Cash", "Card", "BenefitPay"]),
       clientCreatedAt: clientCreatedAtField,
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
+      const doneV283 = await storedClientRefResult<{ ok: boolean }>(ctx, "settleBill", args.clientRef);
+      if (doneV283) return doneV283;
       await requireCashInForEntry(ctx, branch, args.clientCreatedAt);
       const db = ctx.db<typeof schema>();
       const rows = await db
@@ -9223,13 +10052,33 @@ export const Actions = {
         .from(schema.bills)
         .where(
           and(
-            eq(schema.bills.id, args.id),
+            args.billClientRef
+              ? eq(schema.bills.clientRef, args.billClientRef)
+              : eq(schema.bills.id, args.id),
             eq(schema.bills.branchCode, branch.code),
           ),
         )
         .limit(1);
       const bill = rows[0];
       if (!bill) throw new Error("Bill not found.");
+      // Poora check v287 band: Pay Later settle sirf paid
+      // bill par hota hai. Pehle khula (Running) bill is
+      // raaste se guzar jata to us ka paisay wala tareeqa
+      // khaali ho jata tha, aur band (void/cancelled) bill
+      // ka tareeqa bhi badal sakta tha. Paid bill par On
+      // Account hisa na ho to woh pehle hi settle hai —
+      // wohi jawab wapas, kuch nahi hilta (kataar / mehfooz
+      // copy dobara aaye to pending nahi atkta).
+      if (bill.status !== "paid") {
+        throw new Error(
+          "This bill is not a paid Pay Later bill. Refresh and choose the bill again.",
+        );
+      }
+      if (!billSplits(bill).some((part) => part.payment === "On Account")) {
+        const resultV287 = { ok: true };
+        await saveClientRefResult(ctx, "settleBill", args.clientRef, resultV287);
+        return resultV287;
+      }
       // Settling turns the On Account part into the way it was finally
       // paid — on a split bill (part Cash, part On Account) only that
       // part changes, merging into the same way if it is already a
@@ -9253,7 +10102,9 @@ export const Actions = {
         })
         .where(eq(schema.bills.id, bill.id));
       ctx.invalidateQueries();
-      return { ok: true };
+      const resultV283 = { ok: true };
+      await saveClientRefResult(ctx, "settleBill", args.clientRef, resultV283);
+      return resultV283;
     },
   }),
 
@@ -10054,6 +10905,11 @@ export const Actions = {
     }),
     response: z.object({
       generatedAt: z.string(),
+      // Data-file nishan: manager wali jagah par bhi device
+      // pehchan le ke server ki data file nayi bani hai, to
+      // mehfooz copy (Cash In/bill/sale) khud wapas chali
+      // jaye — data gayab nahi rehta.
+      dataEpoch: z.string(),
       period: dashboardPeriodSchema,
       fromDay: z.string(),
       toDay: z.string(),
@@ -10421,6 +11277,7 @@ export const Actions = {
         .slice(0, 6);
       return {
         generatedAt: new Date().toISOString(),
+        dataEpoch: await loadDataEpoch(ctx),
         period: args.period,
         fromDay,
         toDay,
@@ -10838,10 +11695,17 @@ export const Actions = {
   setShopLogoutCodeEnabled: defineAction({
     description:
       "Owner/Manager My Account > Shop Logout Code only: turns the Shop Logout Code ON or OFF. Default OFF — branch Logout direct with no code. ON — pressing Logout in a branch asks for the Shop Logout Code first (checked on the server, cached hash offline) and only the correct code logs the branch out. Only Shop/Branch logout; Owner/Manager, Accounts and Store Keeper logout never ask for it. Branch, Accounts and Store Keeper cannot change this switch and never receive the current code plain.",
-    request: z.object({ ...managerAuth, enabled: z.boolean() }),
+    request: z.object({ clientRef: clientRefField, ...managerAuth, enabled: z.boolean() }),
     response: z.object({ ok: z.boolean(), enabled: z.boolean() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v285 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, purani haalat nayi ko peeche nahi karti,
+      // "not found" par pending nahi atkta.
+      const doneV285 = await storedClientRefResult<{ ok: boolean; enabled: boolean }>(ctx, "setShopLogoutCodeEnabled", args.clientRef);
+      if (doneV285) return doneV285;
       await saveSecuritySetting(
         ctx,
         "shopLogoutCodeEnabled",
@@ -10858,7 +11722,9 @@ export const Actions = {
           : "Branch Logout is direct again, no code.",
       });
       ctx.invalidateQueries();
-      return { ok: true, enabled: args.enabled };
+      const resultV285 = { ok: true, enabled: args.enabled };
+      await saveClientRefResult(ctx, "setShopLogoutCodeEnabled", args.clientRef, resultV285);
+      return resultV285;
     },
   }),
 
@@ -11641,10 +12507,13 @@ export const Actions = {
         .string()
         .trim()
         .regex(/^\d{4}-\d{2}-\d{2}$/, "Pick the expense date."),
+      clientRef: clientRefField,
     }),
     response: z.object({ ok: z.boolean(), id: z.number() }),
     async handler(ctx, args) {
       await requireFinance(ctx, args.token);
+      const doneV283 = await storedClientRefResult<{ ok: boolean; id: number }>(ctx, "addManagerExpense", args.clientRef);
+      if (doneV283) return doneV283;
       const branch = (await loadBranches(ctx)).find((b) => b.code === args.branchCode);
       if (!branch) throw new Error("Choose a branch for this expense.");
       const [y = 0, m = 0, d = 0] = args.expenseDate.split("-").map(Number);
@@ -11656,6 +12525,7 @@ export const Actions = {
       ) {
         throw new Error("Pick a real expense date.");
       }
+      requireNotFutureDayKey(args.expenseDate, "expense");
       const db = ctx.db<typeof schema>();
       const inserted = await db
         .insert(schema.managerExpenses)
@@ -11667,7 +12537,9 @@ export const Actions = {
         })
         .returning({ id: schema.managerExpenses.id });
       ctx.invalidateQueries();
-      return { ok: true, id: inserted[0]?.id ?? 0 };
+const resultV283 = { ok: true, id: inserted[0]?.id ?? 0 };
+      await saveClientRefResult(ctx, "addManagerExpense", args.clientRef, resultV283);
+      return resultV283;
     },
   }),
 
@@ -11675,18 +12547,28 @@ export const Actions = {
     description:
       "Owner/Manager and Accounts Expenses section (separate from Profit & Loss): the manager or Accounts deletes an added expense. Finance only — branch logins cannot delete expenses.",
     request: z.object({
+      clientRef: clientRefField,
       token: z.string().trim().min(1).max(200),
       id: z.number().int().positive(),
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
       await requireFinance(ctx, args.token);
+      // Poora check v285 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, purani haalat nayi ko peeche nahi karti,
+      // "not found" par pending nahi atkta.
+      const doneV285 = await storedClientRefResult<{ ok: boolean }>(ctx, "deleteManagerExpense", args.clientRef);
+      if (doneV285) return doneV285;
       const db = ctx.db<typeof schema>();
       await db
         .delete(schema.managerExpenses)
         .where(eq(schema.managerExpenses.id, args.id));
       ctx.invalidateQueries();
-      return { ok: true };
+      const resultV285 = { ok: true };
+      await saveClientRefResult(ctx, "deleteManagerExpense", args.clientRef, resultV285);
+      return resultV285;
     },
   }),
 
@@ -11828,12 +12710,28 @@ export const Actions = {
           };
         }
       }
-      let name = args.staffName.trim();
-      if (args.staffId > 0) {
+      let name = args.staffName.trim().replace(/\s+/g, " ");
+      let staffId = args.staffId;
+      if (staffId === 0 && name) {
+        // Poora check v289 band: haath se likha naam is
+        // dukaan ke staff wala hi ho to wohi banda hai —
+        // board par do linein nahi banti, Punch In/Out
+        // wohi ek line par rehta hai.
+        const staffRows = await db
+          .select()
+          .from(schema.staff)
+          .where(eq(schema.staff.branchCode, branch.code));
+        const match = staffRows.find((r) => sameRecordName(r.name, name));
+        if (match) {
+          staffId = match.id;
+          name = match.name;
+        }
+      }
+      if (staffId > 0) {
         const rows = await db
           .select()
           .from(schema.staff)
-          .where(eq(schema.staff.id, args.staffId))
+          .where(eq(schema.staff.id, staffId))
           .limit(1);
         const member = rows[0];
         if (!member || member.branchCode !== branch.code) {
@@ -11850,17 +12748,39 @@ export const Actions = {
       // guard: no double Punch In, no Punch Out without Punch In.
       // An open Punch In older than 24 hours (forgotten Punch
       // Out) never blocks a fresh Punch In.
-      const recent = await db
-        .select()
-        .from(schema.staffPunches)
-        .where(eq(schema.staffPunches.branchCode, branch.code))
-        .orderBy(desc(schema.staffPunches.punchedAt))
-        .limit(500);
+      // Poora check v289 band: aakhri punch sirf is
+      // banday ka dekha jata hai. Pehle dukaan ke aakhri
+      // 500 punch mein dhoondha jata tha — bheed wali
+      // dukaan mein is banday ka purana Punch In us se
+      // bahar ho to dohra Punch In ban sakta tha.
+      const recent =
+        staffId > 0
+          ? await db
+              .select()
+              .from(schema.staffPunches)
+              .where(
+                and(
+                  eq(schema.staffPunches.branchCode, branch.code),
+                  eq(schema.staffPunches.staffId, staffId),
+                ),
+              )
+              .orderBy(desc(schema.staffPunches.punchedAt))
+              .limit(5)
+          : await db
+              .select()
+              .from(schema.staffPunches)
+              .where(
+                and(
+                  eq(schema.staffPunches.branchCode, branch.code),
+                  eq(schema.staffPunches.staffId, 0),
+                ),
+              )
+              .orderBy(desc(schema.staffPunches.punchedAt))
+              .limit(2000);
       const last = recent.find((r) =>
-        args.staffId > 0
-          ? r.staffId === args.staffId
-          : r.staffId === 0 &&
-            r.staffName.trim().toLowerCase() === name.toLowerCase(),
+        staffId > 0
+          ? r.staffId === staffId
+          : sameRecordName(r.staffName, name),
       );
       const openFresh =
         last?.action === "in" &&
@@ -11895,7 +12815,7 @@ export const Actions = {
         throw new Error(`${name} is not Punch In. Punch In first.`);
       }
       await db.insert(schema.staffPunches).values({
-        staffId: args.staffId,
+        staffId,
         staffName: name,
         branchCode: branch.code,
         action: args.action,
@@ -11994,12 +12914,37 @@ export const Actions = {
         .trim()
         .regex(/^$|^([01]\d|2[0-3]):[0-5]\d$/, "Pick the duty end time.")
         .default(""),
+      clientRef: clientRefField,
     }),
     response: z.object({ ok: z.boolean(), id: z.number() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v284 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, dohra nahi banta, pending nahi atkta.
+      const doneV284 = await storedClientRefResult<{ ok: boolean; id: number }>(ctx, "saveManagerStaff", args.clientRef);
+      if (doneV284) return doneV284;
       const branch = await requireBranchCode(ctx, args.branchCode, "staff member");
       const db = ctx.db<typeof schema>();
+      const allStaff = await db.select().from(schema.staff);
+      const selfStaff = allStaff.find((r) => r.id === args.id);
+      const sameStaff =
+        selfStaff &&
+        selfStaff.branchCode === branch.code &&
+        sameRecordName(selfStaff.name, args.name)
+          ? undefined
+          : allStaff.find(
+              (r) =>
+                r.id !== args.id &&
+                r.branchCode === branch.code &&
+                sameRecordName(r.name, args.name),
+            );
+      if (sameStaff) {
+        throw new Error(
+          `${sameStaff.name} is already in the Lofty ${branch.name} Branch staff list. Edit that person instead — if this is a different person, write the full name so both can be told apart. Nothing was saved.`,
+        );
+      }
       const values = {
         name: args.name.trim(),
         branchCode: branch.code,
@@ -12021,14 +12966,18 @@ export const Actions = {
           .set(values)
           .where(eq(schema.staff.id, args.id));
         ctx.invalidateQueries();
-        return { ok: true, id: args.id };
+        const resultV284 = { ok: true, id: args.id };
+        await saveClientRefResult(ctx, "saveManagerStaff", args.clientRef, resultV284);
+        return resultV284;
       }
       const inserted = await db
         .insert(schema.staff)
         .values(values)
         .returning({ id: schema.staff.id });
       ctx.invalidateQueries();
-      return { ok: true, id: inserted[0]?.id ?? 0 };
+      const resultV284 = { ok: true, id: inserted[0]?.id ?? 0 };
+      await saveClientRefResult(ctx, "saveManagerStaff", args.clientRef, resultV284);
+      return resultV284;
     },
   }),
 
@@ -12036,12 +12985,20 @@ export const Actions = {
     description:
       "Owner/Manager OPERATIONS Staff section: deletes a staff member and their staff check-in marks. Manager only.",
     request: z.object({
+      clientRef: clientRefField,
       ...managerAuth,
       id: z.number().int().positive(),
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v285 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, purani haalat nayi ko peeche nahi karti,
+      // "not found" par pending nahi atkta.
+      const doneV285 = await storedClientRefResult<{ ok: boolean }>(ctx, "deleteManagerStaff", args.clientRef);
+      if (doneV285) return doneV285;
       const db = ctx.db<typeof schema>();
       await db
         .delete(schema.attendance)
@@ -12051,7 +13008,9 @@ export const Actions = {
         .where(eq(schema.staffPunches.staffId, args.id));
       await db.delete(schema.staff).where(eq(schema.staff.id, args.id));
       ctx.invalidateQueries();
-      return { ok: true };
+      const resultV285 = { ok: true };
+      await saveClientRefResult(ctx, "deleteManagerStaff", args.clientRef, resultV285);
+      return resultV285;
     },
   }),
 
@@ -12231,11 +13190,18 @@ export const Actions = {
           }),
         )
         .max(500),
+      clientRef: clientRefField,
     }),
     response: z.object({ ok: z.boolean(), saved: z.number() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
-      const date = requireDayKey(args.date, "staff check-in");
+      // Poora check v284 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, dohra nahi banta, pending nahi atkta.
+      const doneV284 = await storedClientRefResult<{ ok: boolean; saved: number }>(ctx, "saveManagerAttendance", args.clientRef);
+      if (doneV284) return doneV284;
+      const date = requireNotFutureDayKey(args.date, "staff check-in");
       const db = ctx.db<typeof schema>();
       const staffRows = await db.select().from(schema.staff);
       const staffById = new Map(staffRows.map((r) => [r.id, r]));
@@ -12245,7 +13211,15 @@ export const Actions = {
         .where(eq(schema.attendance.attDate, date));
       const existingByStaff = new Map(existing.map((m) => [m.staffId, m]));
       let saved = 0;
-      for (const mark of args.marks) {
+      // Poora check v286 band: ek hi banday ki do entry
+      // ek saath aaye to do linein nahi banti — aakhri
+      // wali haazri rehti hai, ek hi dafa ginti hoti hai.
+      const marksByStaff = new Map<
+        number,
+        (typeof args.marks)[number]
+      >();
+      for (const mark of args.marks) marksByStaff.set(mark.staffId, mark);
+      for (const mark of marksByStaff.values()) {
         const member = staffById.get(mark.staffId);
         if (!member) continue;
         const row = existingByStaff.get(mark.staffId);
@@ -12268,8 +13242,20 @@ export const Actions = {
         }
         saved += 1;
       }
+      // Poora check v288 band: haazri mein koi banda staff
+      // fehrist mein hai hi nahi to jhoota "saved" nahi —
+      // saaf galti aati hai, kuch save nahi hota. Kuch
+      // banday hon aur kuch ghayab hon to honay walon ki
+      // haazri save hoti hai aur ginti sach dikhti hai.
+      if (marksByStaff.size > 0 && saved === 0) {
+        throw new Error(
+          "These staff are not in the staff list any more — Staff Check-In was not saved. Refresh and mark again.",
+        );
+      }
       ctx.invalidateQueries();
-      return { ok: true, saved };
+      const resultV284 = { ok: true, saved };
+      await saveClientRefResult(ctx, "saveManagerAttendance", args.clientRef, resultV284);
+      return resultV284;
     },
   }),
 
@@ -12277,6 +13263,7 @@ export const Actions = {
     description:
       "Owner/Manager Staff Check-In late grace (manager only): sets the grace minutes after each staff member's own duty start (set per staff in the Staff option) before a Punch In gets a LATE mark. Saved on the server for every branch; the duty schedule itself never shows in a branch.",
     request: z.object({
+      clientRef: clientRefField,
       ...managerAuth,
       graceMin: z.number().int().min(0).max(120),
       clientCreatedAt: clientCreatedAtField,
@@ -12284,9 +13271,18 @@ export const Actions = {
     response: z.object({ ok: z.boolean(), graceMin: z.number() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v285 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, purani haalat nayi ko peeche nahi karti,
+      // "not found" par pending nahi atkta.
+      const doneV285 = await storedClientRefResult<{ ok: boolean; graceMin: number }>(ctx, "setStaffShiftTimes", args.clientRef);
+      if (doneV285) return doneV285;
       await saveSetting(ctx, "staffLateGraceMin", String(args.graceMin));
       ctx.invalidateQueries();
-      return { ok: true, graceMin: args.graceMin };
+      const resultV285 = { ok: true, graceMin: args.graceMin };
+      await saveClientRefResult(ctx, "setStaffShiftTimes", args.clientRef, resultV285);
+      return resultV285;
     },
   }),
 
@@ -12351,13 +13347,71 @@ export const Actions = {
       unit: z.enum(["pcs", "kg", "litre", "box"]).default("pcs"),
       lowLimitMilli: z.number().int().min(0).max(1000000000).default(0),
       allBranches: z.boolean().default(false),
+      clientRef: clientRefField,
     }),
     response: z.object({ ok: z.boolean(), id: z.number() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v284 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, dohra nahi banta, pending nahi atkta.
+      const doneV284 = await storedClientRefResult<{ ok: boolean; id: number }>(ctx, "saveManagerStock", args.clientRef);
+      if (doneV284) return doneV284;
       await ensureInventoryCatalog(ctx);
       const branch = await requireBranchCode(ctx, args.branchCode, "stock item");
       const db = ctx.db<typeof schema>();
+      // Poora check v288 band: ek dukaan mein ek hi naam +
+      // unit ki do stock linein nahi banti (ginti do jagah
+      // bikharti thi); saari dukaanon wali cheez bhi wohi
+      // naam dobara nahi leti. Apni hi line badalna waisa
+      // hi chalta hai.
+      {
+        const allStock = await db.select().from(schema.stockItems);
+        const selfRow =
+          args.id > 0 ? allStock.find((r) => r.id === args.id) : undefined;
+        const sameNameUnit = (name: string, unit: string) =>
+          sameRecordName(name, args.name) && unit === args.unit;
+        let clash = false;
+        if (
+          selfRow &&
+          sameRecordName(selfRow.name, args.name) &&
+          selfRow.unit === args.unit &&
+          (selfRow.catalogId > 0 || selfRow.branchCode === branch.code)
+        ) {
+          clash = false;
+        } else if (selfRow && selfRow.catalogId > 0) {
+          const catalogRows = await db
+            .select()
+            .from(schema.inventoryCatalog);
+          clash =
+            catalogRows.some(
+              (c) => c.id !== selfRow.catalogId && sameNameUnit(c.name, c.unit),
+            ) ||
+            allStock.some(
+              (r) => r.catalogId === 0 && sameNameUnit(r.name, r.unit),
+            );
+        } else if (args.id === 0 && args.allBranches) {
+          const catalogRows = await db
+            .select()
+            .from(schema.inventoryCatalog);
+          clash =
+            catalogRows.some((c) => sameNameUnit(c.name, c.unit)) ||
+            allStock.some((r) => sameNameUnit(r.name, r.unit));
+        } else {
+          clash = allStock.some(
+            (r) =>
+              r.id !== args.id &&
+              r.branchCode === branch.code &&
+              sameNameUnit(r.name, r.unit),
+          );
+        }
+        if (clash) {
+          throw new Error(
+            `${args.name.trim()} (${args.unit}) is already in stock. Edit that item instead of adding it again — nothing was saved.`,
+          );
+        }
+      }
       if (args.id > 0) {
         const existing = await db
           .select()
@@ -12399,7 +13453,9 @@ export const Actions = {
             .where(eq(schema.stockItems.id, args.id));
         }
         ctx.invalidateQueries();
-        return { ok: true, id: args.id };
+        const resultV284 = { ok: true, id: args.id };
+        await saveClientRefResult(ctx, "saveManagerStock", args.clientRef, resultV284);
+        return resultV284;
       }
       if (args.allBranches) {
         const catalogRows = await db.select().from(schema.inventoryCatalog);
@@ -12427,7 +13483,9 @@ export const Actions = {
           if (b.code === branch.code) firstId = inserted[0]?.id ?? 0;
         }
         ctx.invalidateQueries();
-        return { ok: true, id: firstId };
+        const resultV284 = { ok: true, id: firstId };
+        await saveClientRefResult(ctx, "saveManagerStock", args.clientRef, resultV284);
+        return resultV284;
       }
       const inserted = await db
         .insert(schema.stockItems)
@@ -12442,7 +13500,9 @@ export const Actions = {
         })
         .returning({ id: schema.stockItems.id });
       ctx.invalidateQueries();
-      return { ok: true, id: inserted[0]?.id ?? 0 };
+      const resultV284 = { ok: true, id: inserted[0]?.id ?? 0 };
+      await saveClientRefResult(ctx, "saveManagerStock", args.clientRef, resultV284);
+      return resultV284;
     },
   }),
 
@@ -12453,10 +13513,13 @@ export const Actions = {
       ...managerAuth,
       id: z.number().int().positive(),
       deltaMilli: z.number().int().min(-1000000000).max(1000000000),
+      clientRef: clientRefField,
     }),
     response: z.object({ ok: z.boolean(), quantityMilli: z.number() }),
     async handler(ctx, args) {
       await requireStoreOrManager(ctx, args.token);
+      const doneV283 = await storedClientRefResult<{ ok: boolean; quantityMilli: number }>(ctx, "adjustManagerStock", args.clientRef);
+      if (doneV283) return doneV283;
       if (args.deltaMilli === 0) throw new Error("Quantity change is zero.");
       const db = ctx.db<typeof schema>();
       const rows = await db
@@ -12466,13 +13529,22 @@ export const Actions = {
         .limit(1);
       const row = rows[0];
       if (!row) throw new Error("Stock item not found.");
-      const quantityMilli = Math.max(0, row.quantityMilli + args.deltaMilli);
-      await db
+      // Poora check v289 band: + / - ginti database ke
+      // andar hoti hai, zero se neeche kabhi nahi — do
+      // jagah se ek saath dabay to dono judte hain.
+      const updated = await db
         .update(schema.stockItems)
-        .set({ quantityMilli, updatedAt: new Date() })
-        .where(eq(schema.stockItems.id, args.id));
+        .set({
+          quantityMilli: sql`MAX(0, quantity_milli + ${args.deltaMilli})`,
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.stockItems.id, args.id))
+        .returning({ quantityMilli: schema.stockItems.quantityMilli });
+      const quantityMilli = updated[0]?.quantityMilli ?? row.quantityMilli;
       ctx.invalidateQueries();
-      return { ok: true, quantityMilli };
+const resultV283 = { ok: true, quantityMilli };
+      await saveClientRefResult(ctx, "adjustManagerStock", args.clientRef, resultV283);
+      return resultV283;
     },
   }),
 
@@ -12483,10 +13555,13 @@ export const Actions = {
       ...managerAuth,
       id: z.number().int().positive(),
       receivedMilli: z.number().int().positive().max(1000000000),
+      clientRef: clientRefField,
     }),
     response: z.object({ ok: z.boolean(), quantityMilli: z.number() }),
     async handler(ctx, args) {
       await requireStoreOrManager(ctx, args.token);
+      const doneV283 = await storedClientRefResult<{ ok: boolean; quantityMilli: number }>(ctx, "addStockReceived", args.clientRef);
+      if (doneV283) return doneV283;
       const db = ctx.db<typeof schema>();
       const rows = await db
         .select()
@@ -12502,21 +13577,37 @@ export const Actions = {
           "Today's Daily Inventory for this branch is already submitted and locked. Ask the manager to reopen it before adding received stock.",
         );
       }
-      const quantityMilli = row.quantityMilli + args.receivedMilli;
-      await db
+      const updatedStock = await db
         .update(schema.stockItems)
-        .set({ quantityMilli, updatedAt: new Date() })
-        .where(eq(schema.stockItems.id, args.id));
+        .set({
+          quantityMilli: sql`quantity_milli + ${args.receivedMilli}`,
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.stockItems.id, args.id))
+        .returning({ quantityMilli: schema.stockItems.quantityMilli });
+      const quantityMilli =
+        updatedStock[0]?.quantityMilli ??
+        row.quantityMilli + args.receivedMilli;
       if (sheet) {
         const lines = await inventorySheetLines(ctx, sheet.id);
         const line = lines.find((l) => l.stockItemId === row.id);
         if (line) {
-          const receivedMilli = line.receivedMilli + args.receivedMilli;
+          const updatedLine = await db
+            .update(schema.dailyInventoryLines)
+            .set({
+              receivedMilli: sql`received_milli + ${args.receivedMilli}`,
+            })
+            .where(eq(schema.dailyInventoryLines.id, line.id))
+            .returning({
+              receivedMilli: schema.dailyInventoryLines.receivedMilli,
+            });
+          const receivedMilli =
+            updatedLine[0]?.receivedMilli ??
+            line.receivedMilli + args.receivedMilli;
           const written = savedLineTexts(line).receivedText;
           await db
             .update(schema.dailyInventoryLines)
             .set({
-              receivedMilli,
               // Keep the worker's written quantity visible: a
               // plain number becomes the new total; a quantity
               // written with a unit keeps its words and the added
@@ -12548,17 +13639,25 @@ export const Actions = {
           .where(eq(schema.dailyInventorySheets.id, sheet.id));
       }
       ctx.invalidateQueries();
-      return { ok: true, quantityMilli };
+const resultV283 = { ok: true, quantityMilli };
+      await saveClientRefResult(ctx, "addStockReceived", args.clientRef, resultV283);
+      return resultV283;
     },
   }),
 
   deleteManagerStock: defineAction({
     description:
       "Owner/Manager OPERATIONS Stock section: deletes a stock item. A Daily Inventory catalog item is deleted from all branches at once (old submitted sheets keep their counted lines); a branch-only item deletes just that row. Manager only.",
-    request: z.object({ ...managerAuth, id: z.number().int().positive() }),
+    request: z.object({ ...managerAuth, id: z.number().int().positive(), clientRef: clientRefField }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v284 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, dohra nahi banta, pending nahi atkta.
+      const doneV284 = await storedClientRefResult<{ ok: boolean }>(ctx, "deleteManagerStock", args.clientRef);
+      if (doneV284) return doneV284;
       const db = ctx.db<typeof schema>();
       const rows = await db
         .select()
@@ -12580,7 +13679,9 @@ export const Actions = {
           .where(eq(schema.stockItems.id, args.id));
       }
       ctx.invalidateQueries();
-      return { ok: true };
+      const resultV284 = { ok: true };
+      await saveClientRefResult(ctx, "deleteManagerStock", args.clientRef, resultV284);
+      return resultV284;
     },
   }),
 
@@ -12640,11 +13741,31 @@ export const Actions = {
       whatsapp: z.string().trim().max(30).default(""),
       supplies: z.string().trim().max(160).default(""),
       balanceDueFils: z.number().int().min(0).max(1000000000).default(0),
+      clientRef: clientRefField,
     }),
     response: z.object({ ok: z.boolean(), id: z.number() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v284 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, dohra nahi banta, pending nahi atkta.
+      const doneV284 = await storedClientRefResult<{ ok: boolean; id: number }>(ctx, "saveManagerSupplier", args.clientRef);
+      if (doneV284) return doneV284;
       const db = ctx.db<typeof schema>();
+      const allSuppliers = await db.select().from(schema.suppliers);
+      const selfSupplier = allSuppliers.find((r) => r.id === args.id);
+      const sameSupplier =
+        selfSupplier && sameRecordName(selfSupplier.name, args.name)
+          ? undefined
+          : allSuppliers.find(
+              (r) => r.id !== args.id && sameRecordName(r.name, args.name),
+            );
+      if (sameSupplier) {
+        throw new Error(
+          `${sameSupplier.name} is already in the supplier list. Edit that supplier instead of adding it again — nothing was saved.`,
+        );
+      }
       const values = {
         name: args.name.trim(),
         phone: args.phone.trim(),
@@ -12664,30 +13785,43 @@ export const Actions = {
           .set(values)
           .where(eq(schema.suppliers.id, args.id));
         ctx.invalidateQueries();
-        return { ok: true, id: args.id };
+        const resultV284 = { ok: true, id: args.id };
+        await saveClientRefResult(ctx, "saveManagerSupplier", args.clientRef, resultV284);
+        return resultV284;
       }
       const inserted = await db
         .insert(schema.suppliers)
         .values(values)
         .returning({ id: schema.suppliers.id });
       ctx.invalidateQueries();
-      return { ok: true, id: inserted[0]?.id ?? 0 };
+      const resultV284 = { ok: true, id: inserted[0]?.id ?? 0 };
+      await saveClientRefResult(ctx, "saveManagerSupplier", args.clientRef, resultV284);
+      return resultV284;
     },
   }),
 
   deleteManagerSupplier: defineAction({
     description:
       "Owner/Manager OPERATIONS Suppliers section: deletes a supplier. Manager only.",
-    request: z.object({ ...managerAuth, id: z.number().int().positive() }),
+    request: z.object({ clientRef: clientRefField, ...managerAuth, id: z.number().int().positive() }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v285 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, purani haalat nayi ko peeche nahi karti,
+      // "not found" par pending nahi atkta.
+      const doneV285 = await storedClientRefResult<{ ok: boolean }>(ctx, "deleteManagerSupplier", args.clientRef);
+      if (doneV285) return doneV285;
       const db = ctx.db<typeof schema>();
       await db
         .delete(schema.suppliers)
         .where(eq(schema.suppliers.id, args.id));
       ctx.invalidateQueries();
-      return { ok: true };
+      const resultV285 = { ok: true };
+      await saveClientRefResult(ctx, "deleteManagerSupplier", args.clientRef, resultV285);
+      return resultV285;
     },
   }),
 
@@ -12764,12 +13898,20 @@ export const Actions = {
       reason: z.string().trim().max(200).default(""),
       lossFils: z.number().int().min(0).max(1000000000).default(0),
       wasteDate: dayKeySchema,
+      clientRef: clientRefField,
     }),
     response: z.object({ ok: z.boolean(), id: z.number() }),
     async handler(ctx, args) {
       await requireStoreOrManager(ctx, args.token);
+      const doneV283 = await storedClientRefResult<{ ok: boolean; id: number }>(ctx, "addManagerWaste", args.clientRef);
+      if (doneV283) return doneV283;
       const branch = await requireBranchCode(ctx, args.branchCode, "waste entry");
-      const wasteDate = requireDayKey(args.wasteDate, "waste");
+      const wasteDate = requireNotFutureDayKey(args.wasteDate, "waste");
+      if (args.quantityMilli <= 0) {
+        throw new Error(
+          "Waste quantity must be more than 0. Write how much was wasted — nothing was saved.",
+        );
+      }
       const db = ctx.db<typeof schema>();
       const inserted = await db
         .insert(schema.wasteLog)
@@ -12784,21 +13926,32 @@ export const Actions = {
         })
         .returning({ id: schema.wasteLog.id });
       ctx.invalidateQueries();
-      return { ok: true, id: inserted[0]?.id ?? 0 };
+const resultV283 = { ok: true, id: inserted[0]?.id ?? 0 };
+      await saveClientRefResult(ctx, "addManagerWaste", args.clientRef, resultV283);
+      return resultV283;
     },
   }),
 
   deleteManagerWaste: defineAction({
     description:
       "Owner/Manager OPERATIONS Waste Log section: deletes a waste entry, so its loss stops counting in Profit. Manager only.",
-    request: z.object({ ...managerAuth, id: z.number().int().positive() }),
+    request: z.object({ clientRef: clientRefField, ...managerAuth, id: z.number().int().positive() }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v285 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, purani haalat nayi ko peeche nahi karti,
+      // "not found" par pending nahi atkta.
+      const doneV285 = await storedClientRefResult<{ ok: boolean }>(ctx, "deleteManagerWaste", args.clientRef);
+      if (doneV285) return doneV285;
       const db = ctx.db<typeof schema>();
       await db.delete(schema.wasteLog).where(eq(schema.wasteLog.id, args.id));
       ctx.invalidateQueries();
-      return { ok: true };
+      const resultV285 = { ok: true };
+      await saveClientRefResult(ctx, "deleteManagerWaste", args.clientRef, resultV285);
+      return resultV285;
     },
   }),
 
@@ -12840,17 +13993,20 @@ export const Actions = {
       edit: z.boolean().default(false),
       clientCreatedAt: clientCreatedAtField,
       lines: z.array(inventoryLineInputSchema).max(500),
+      clientRef: clientRefField,
     }),
     response: z.object({ sheet: inventorySheetSchema }),
     async handler(ctx, args) {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
+      const doneV283 = await storedClientRefResult<{ sheet: Awaited<ReturnType<typeof saveInventorySheet>> }>(ctx, "saveBranchDailyInventory", args.clientRef);
+      if (doneV283) return doneV283;
       await requireCashInForEntry(ctx, branch, args.clientCreatedAt);
       if (!(await checkWorkerPin(ctx, branch, args.pin))) {
         throw new Error(
           "Worker PIN is wrong. Daily Inventory was not saved.",
         );
       }
-      return {
+const resultV283 = {
         sheet: await saveInventorySheet(
           ctx,
           branch,
@@ -12863,6 +14019,8 @@ export const Actions = {
           args.edit,
         ),
       };
+      await saveClientRefResult(ctx, "saveBranchDailyInventory", args.clientRef, resultV283);
+      return resultV283;
     },
   }),
 
@@ -12882,10 +14040,13 @@ export const Actions = {
         .min(1)
         .max(200),
       clientCreatedAt: clientCreatedAtField,
+      clientRef: clientRefField,
     }),
     response: z.object({ sheet: inventorySheetSchema }),
     async handler(ctx, args) {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
+      const doneV283 = await storedClientRefResult<{ sheet: Awaited<ReturnType<typeof buildInventorySheet>> }>(ctx, "confirmBranchReceivedInventory", args.clientRef);
+      if (doneV283) return doneV283;
       await requireCashInForEntry(ctx, branch, args.clientCreatedAt);
       if (!(await checkWorkerPin(ctx, branch, args.pin))) {
         throw new Error(
@@ -12929,7 +14090,9 @@ export const Actions = {
       const today = bahrainDayKey(receivedAt);
       await saveReceivedConfirm(ctx, branch, [...merged.values()], receivedAt);
       ctx.invalidateQueries();
-      return { sheet: await buildInventorySheet(ctx, branch, today) };
+const resultV283 = { sheet: await buildInventorySheet(ctx, branch, today) };
+      await saveClientRefResult(ctx, "confirmBranchReceivedInventory", args.clientRef, resultV283);
+      return resultV283;
     },
   }),
 
@@ -12937,6 +14100,7 @@ export const Actions = {
     description:
       "Branch confirms a Store Keeper Send Inventory arrived: in the branch Received Inventory, stock the store keeper sent (branch, date, time, items, quantity) shows as Sent from Store; one Confirm Received tap marks that send received, adds every quantity to this branch's Stock, joins today's sheet Received (a sent/locked sheet stays as sent) and saves the usual Received Inventory form the Store Keeper and Owner/Manager see. The same send can never be confirmed twice, so stock is never added double. Cash In and the worker PIN are required server-side.",
     request: z.object({
+      clientRef: clientRefField,
       ...branchAuth,
       pin: z.string().trim().max(12).default(""),
       dispatchId: z.number().int().positive(),
@@ -12945,6 +14109,13 @@ export const Actions = {
     response: z.object({ sheet: inventorySheetSchema }),
     async handler(ctx, args) {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
+      // Poora check v285 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, purani haalat nayi ko peeche nahi karti,
+      // "not found" par pending nahi atkta.
+      const doneV285 = await storedClientRefResult<{ sheet: Awaited<ReturnType<typeof buildInventorySheet>> }>(ctx, "confirmBranchSentInventory", args.clientRef);
+      if (doneV285) return doneV285;
       await requireCashInForEntry(ctx, branch, args.clientCreatedAt);
       if (!(await checkWorkerPin(ctx, branch, args.pin))) {
         throw new Error(
@@ -12968,13 +14139,15 @@ export const Actions = {
         // Already confirmed = done, stock already in once. A
         // queued offline confirm syncing late clears as synced
         // (stock is never added twice either way).
-        return {
+        const resultV285 = {
           sheet: await buildInventorySheet(
             ctx,
             branch,
             bahrainDayKey(new Date()),
           ),
         };
+        await saveClientRefResult(ctx, "confirmBranchSentInventory", args.clientRef, resultV285);
+        return resultV285;
       }
       const sent = (await listSentInventory(ctx, { branchCode: branch.code }))
         .find((d) => d.id === dispatch.id);
@@ -13035,24 +14208,49 @@ export const Actions = {
           });
         }
       }
+      // Poora check v289 band: ek bheja hua samaan ek hi
+      // dafa confirm hota hai. Do jagah se ek saath
+      // Confirm dabay to samaan dukaan ki ginti mein ek
+      // hi dafa badhta hai, do dafa kabhi nahi — pehle
+      // wala confirm band kar deta hai, doosra wohi
+      // haalat wapas le jaata hai.
+      const claimed = await db
+        .update(schema.sentInventory)
+        .set({ status: "received", receivedAt: new Date() })
+        .where(
+          and(
+            eq(schema.sentInventory.id, dispatch.id),
+            eq(schema.sentInventory.status, "sent"),
+          ),
+        )
+        .returning({ id: schema.sentInventory.id });
+      if (claimed.length === 0) {
+        const resultV289 = {
+          sheet: await buildInventorySheet(
+            ctx,
+            branch,
+            bahrainDayKey(new Date()),
+          ),
+        };
+        await saveClientRefResult(ctx, "confirmBranchSentInventory", args.clientRef, resultV289);
+        return resultV289;
+      }
       await saveReceivedConfirm(
         ctx,
         branch,
         [...merged.values()],
         clientDate(args.clientCreatedAt),
       );
-      await db
-        .update(schema.sentInventory)
-        .set({ status: "received", receivedAt: new Date() })
-        .where(eq(schema.sentInventory.id, dispatch.id));
       ctx.invalidateQueries();
-      return {
+      const resultV285 = {
         sheet: await buildInventorySheet(
           ctx,
           branch,
           bahrainDayKey(new Date()),
         ),
       };
+      await saveClientRefResult(ctx, "confirmBranchSentInventory", args.clientRef, resultV285);
+      return resultV285;
     },
   }),
 
@@ -13086,12 +14284,19 @@ export const Actions = {
       mode: z.enum(["draft", "submit"]),
       clientCreatedAt: clientCreatedAtField,
       lines: z.array(inventoryLineInputSchema).max(500),
+      clientRef: clientRefField,
     }),
     response: z.object({ sheet: inventorySheetSchema }),
     async handler(ctx, args) {
       await requireStore(ctx, args.token);
+      // Poora check v284 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, dohra nahi banta, pending nahi atkta.
+      const doneV284 = await storedClientRefResult<{ sheet: Awaited<ReturnType<typeof saveInventorySheet>> }>(ctx, "saveStoreDailyInventory", args.clientRef);
+      if (doneV284) return doneV284;
       const branch = await requireBranchCode(ctx, args.branchCode, "inventory sheet");
-      return {
+      const resultV284 = {
         sheet: await saveInventorySheet(
           ctx,
           branch,
@@ -13103,6 +14308,8 @@ export const Actions = {
           Boolean(args.clientCreatedAt),
         ),
       };
+      await saveClientRefResult(ctx, "saveStoreDailyInventory", args.clientRef, resultV284);
+      return resultV284;
     },
   }),
 
@@ -13234,10 +14441,13 @@ export const Actions = {
         .min(1)
         .max(200),
       clientCreatedAt: clientCreatedAtField,
+      clientRef: clientRefField,
     }),
     response: z.object({ dispatch: sentInventorySchema }),
     async handler(ctx, args) {
       await requireStore(ctx, args.token);
+      const doneV283 = await storedClientRefResult<{ dispatch: { id: number; branchCode: string; branchName: string; date: string; createdAt: string; status: "sent"; receivedAt: null; items: typeof items } }>(ctx, "sendStoreInventory", args.clientRef);
+      if (doneV283) return doneV283;
       const branch = await requireBranchCode(
         ctx,
         args.branchCode,
@@ -13292,7 +14502,65 @@ export const Actions = {
         }
       }
       const db = ctx.db<typeof schema>();
-      const today = bahrainDayKey(new Date());
+      // Poora check v289 band: godam se samaan pehle
+      // ginti mein se nikalta hai, woh bhi band ke saath
+      // (ginti bhejni wali se kam ho to kuch nahi
+      // nikalta). Do jagah se ek saath bheja jaye to
+      // godam ki ginti zero se neeche kabhi nahi jaati
+      // aur ek hi samaan do dafa nahi nikalta. Beech
+      // mein koi cheez ruk jaye to nikli hui ginti wapas
+      // aa jati hai — aadha kaam kabhi nahi rehta.
+      const taken: { id: number; quantityMilli: number }[] = [];
+      const giveBack = async () => {
+        for (const t of taken) {
+          const back = await db
+            .update(schema.storeStockItems)
+            .set({
+              quantityMilli: sql`quantity_milli + ${t.quantityMilli}`,
+              updatedAt: new Date(),
+            })
+            .where(eq(schema.storeStockItems.id, t.id))
+            .returning({
+              quantityMilli: schema.storeStockItems.quantityMilli,
+              unit: schema.storeStockItems.unit,
+            });
+          const backRow = back[0];
+          if (backRow)
+            await db
+              .update(schema.storeStockItems)
+              .set({
+                quantityText: `${qtyMilliLabel(backRow.quantityMilli)} ${backRow.unit}`,
+              })
+              .where(eq(schema.storeStockItems.id, t.id));
+        }
+      };
+      for (const { row, quantityMilli } of merged.values()) {
+        const updated = await db
+          .update(schema.storeStockItems)
+          .set({
+            quantityMilli: sql`quantity_milli - ${quantityMilli}`,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(schema.storeStockItems.id, row.id),
+              sql`quantity_milli >= ${quantityMilli}`,
+            ),
+          )
+          .returning({ quantityMilli: schema.storeStockItems.quantityMilli });
+        if (updated.length === 0) {
+          await giveBack();
+          throw new Error(
+            `Store has only ${qtyMilliLabel(row.quantityMilli)} ${row.unit} of ${row.name} — ${qtyMilliLabel(quantityMilli)} ${row.unit} cannot be sent to Lofty ${branch.name} Branch. Add stock in Store Stock first (+ Add), then send. Nothing was sent.`,
+          );
+        }
+        taken.push({ id: row.id, quantityMilli });
+        const leftMilli = updated[0]?.quantityMilli ?? 0;
+        await db
+          .update(schema.storeStockItems)
+          .set({ quantityText: `${qtyMilliLabel(leftMilli)} ${row.unit}` })
+          .where(eq(schema.storeStockItems.id, row.id));
+      }
       const items: SentInventory["items"] = [...merged.values()].map(
         ({ row, quantityText, quantityMilli }) => ({
           storeStockItemId: row.id,
@@ -13303,45 +14571,46 @@ export const Actions = {
           quantityText,
         }),
       );
-      const inserted = await db
-        .insert(schema.sentInventory)
-        .values({
-          branchCode: branch.code,
-          sendDate: bahrainDayKey(clientDate(args.clientCreatedAt)),
-          items: JSON.stringify(items),
-          status: "sent",
-          createdAt: clientDate(args.clientCreatedAt),
-        })
-        .returning();
-      const dispatchRow = inserted[0];
-      if (!dispatchRow) {
+      let dispatchRow: typeof schema.sentInventory.$inferSelect | undefined;
+      try {
+        const inserted = await db
+          .insert(schema.sentInventory)
+          .values({
+            branchCode: branch.code,
+            sendDate: bahrainDayKey(clientDate(args.clientCreatedAt)),
+            items: JSON.stringify(items),
+            status: "sent",
+            createdAt: clientDate(args.clientCreatedAt),
+          })
+          .returning();
+        dispatchRow = inserted[0];
+      } catch {
+        await giveBack();
         throw new Error("Send Inventory could not be saved. Try again.");
       }
-      // Quantity out of Store Stock at once.
-      for (const { row, quantityMilli } of merged.values()) {
-        const leftMilli = row.quantityMilli - quantityMilli;
-        await db
-          .update(schema.storeStockItems)
-          .set({
-            quantityMilli: leftMilli,
-            quantityText: `${qtyMilliLabel(leftMilli)} ${row.unit}`,
-            updatedAt: new Date(),
-          })
-          .where(eq(schema.storeStockItems.id, row.id));
+      if (!dispatchRow) {
+        await giveBack();
+        throw new Error("Send Inventory could not be saved. Try again.");
       }
       ctx.invalidateQueries();
-      return {
+const resultV283 = {
         dispatch: {
           id: dispatchRow.id,
           branchCode: branch.code,
           branchName: branch.name,
-          date: today,
+          // Poora check v286 band: jawab mein wohi tareekh
+          // jo entry par save hui — bina internet purani
+          // entry baad mein sync ho to aaj ki tareekh
+          // jhooti nahi dikhti.
+          date: dispatchRow.sendDate,
           createdAt: dispatchRow.createdAt.toISOString(),
           status: "sent" as const,
           receivedAt: null,
           items,
         },
       };
+      await saveClientRefResult(ctx, "sendStoreInventory", args.clientRef, resultV283);
+      return resultV283;
     },
   }),
 
@@ -13374,10 +14643,13 @@ export const Actions = {
       mode: z.enum(["add", "subtract", "set"]),
       quantityText: quantityTextSchema.min(1),
       lowLimitText: quantityTextSchema.optional(),
+      clientRef: clientRefField,
     }),
     response: z.object({ item: storeStockItemSchema }),
     async handler(ctx, args) {
       await requireStore(ctx, args.token);
+      const doneV283 = await storedClientRefResult<{ item: ReturnType<typeof storeStockItemOut> }>(ctx, "adjustStoreStock", args.clientRef);
+      if (doneV283) return doneV283;
       await ensureStoreStock(ctx);
       const db = ctx.db<typeof schema>();
       const rows = await db
@@ -13394,38 +14666,62 @@ export const Actions = {
           `Write quantity more than 0 for ${row.name}, e.g. 2 box or 10 kg.`,
         );
       }
-      let quantityMilli = row.quantityMilli;
-      let quantityText = row.quantityText;
-      if (args.mode === "add") {
-        quantityMilli = row.quantityMilli + milli;
-        quantityText = `${qtyMilliLabel(quantityMilli)} ${row.unit}`;
-      } else if (args.mode === "subtract") {
-        if (milli > row.quantityMilli) {
-          throw new Error(
-            `Store has only ${qtyMilliLabel(row.quantityMilli)} ${row.unit} of ${row.name} — that much cannot be sent. Check the Store Stock quantity first.`,
-          );
-        }
-        quantityMilli = row.quantityMilli - milli;
-        quantityText = `${qtyMilliLabel(quantityMilli)} ${row.unit}`;
-      } else {
-        quantityMilli = milli;
-        quantityText = text;
-      }
       const lowLimitMilli =
         args.lowLimitText === undefined
           ? row.lowLimitMilli
           : receivedMilliFromText(args.lowLimitText.trim());
-      await db
-        .update(schema.storeStockItems)
-        .set({
-          quantityMilli,
-          quantityText,
-          lowLimitMilli,
-          updatedAt: new Date(),
-        })
-        .where(eq(schema.storeStockItems.id, row.id));
+      let quantityMilli = row.quantityMilli;
+      let quantityText = row.quantityText;
+      if (args.mode === "set") {
+        quantityMilli = milli;
+        quantityText = text;
+        await db
+          .update(schema.storeStockItems)
+          .set({
+            quantityMilli,
+            quantityText,
+            lowLimitMilli,
+            updatedAt: new Date(),
+          })
+          .where(eq(schema.storeStockItems.id, row.id));
+      } else {
+        // Poora check v289 band: godam ki ginti database
+        // ke andar badhti/ghat-ti hai — do jagah se ek
+        // saath dabay to dono judte hain, ginti zero se
+        // neeche kabhi nahi jaati.
+        const updated = await db
+          .update(schema.storeStockItems)
+          .set({
+            quantityMilli:
+              args.mode === "add"
+                ? sql`quantity_milli + ${milli}`
+                : sql`quantity_milli - ${milli}`,
+            lowLimitMilli,
+            updatedAt: new Date(),
+          })
+          .where(
+            args.mode === "add"
+              ? eq(schema.storeStockItems.id, row.id)
+              : and(
+                  eq(schema.storeStockItems.id, row.id),
+                  sql`quantity_milli >= ${milli}`,
+                ),
+          )
+          .returning({ quantityMilli: schema.storeStockItems.quantityMilli });
+        if (updated.length === 0) {
+          throw new Error(
+            `Store has only ${qtyMilliLabel(row.quantityMilli)} ${row.unit} of ${row.name} — that much cannot be sent. Check the Store Stock quantity first.`,
+          );
+        }
+        quantityMilli = updated[0]?.quantityMilli ?? row.quantityMilli;
+        quantityText = `${qtyMilliLabel(quantityMilli)} ${row.unit}`;
+        await db
+          .update(schema.storeStockItems)
+          .set({ quantityText })
+          .where(eq(schema.storeStockItems.id, row.id));
+      }
       ctx.invalidateQueries();
-      return {
+const resultV283 = {
         item: storeStockItemOut({
           ...row,
           quantityMilli,
@@ -13433,6 +14729,8 @@ export const Actions = {
           lowLimitMilli,
         }),
       };
+      await saveClientRefResult(ctx, "adjustStoreStock", args.clientRef, resultV283);
+      return resultV283;
     },
   }),
 
@@ -13445,10 +14743,13 @@ export const Actions = {
       unit: z.enum(["pcs", "kg", "litre", "box"]).default("pcs"),
       quantityText: quantityTextSchema.default(""),
       lowLimitText: quantityTextSchema.default(""),
+      clientRef: clientRefField,
     }),
     response: z.object({ item: storeStockItemSchema }),
     async handler(ctx, args) {
       await requireStore(ctx, args.token);
+      const doneV283 = await storedClientRefResult<{ item: ReturnType<typeof storeStockItemOut> }>(ctx, "addStoreStockItem", args.clientRef);
+      if (doneV283) return doneV283;
       const rows = await ensureStoreStock(ctx);
       const name = args.name.trim().replace(/\s+/g, " ");
       const existing = rows.find(
@@ -13495,7 +14796,9 @@ export const Actions = {
       const row = inserted[0];
       if (!row) throw new Error("New item could not be saved. Try again.");
       ctx.invalidateQueries();
-      return { item: storeStockItemOut(row) };
+const resultV283 = { item: storeStockItemOut(row) };
+      await saveClientRefResult(ctx, "addStoreStockItem", args.clientRef, resultV283);
+      return resultV283;
     },
   }),
 
@@ -13535,10 +14838,13 @@ export const Actions = {
       unit: z.enum(["pcs", "kg", "litre", "box"]).default("pcs"),
       quantityText: quantityTextSchema.min(1),
       supplierName: z.string().trim().max(80).default(""),
+      clientRef: clientRefField,
     }),
     response: z.object({ request: purchaseRequestSchema }),
     async handler(ctx, args) {
       await requireStore(ctx, args.token);
+      const doneV283 = await storedClientRefResult<{ request: ReturnType<typeof purchaseRequestOut> }>(ctx, "addPurchaseRequest", args.clientRef);
+      if (doneV283) return doneV283;
       await ensureInventoryCatalog(ctx);
       const db = ctx.db<typeof schema>();
       let catalogId = 0;
@@ -13583,7 +14889,9 @@ export const Actions = {
       const row = inserted[0];
       if (!row) throw new Error("Purchase Required could not be saved. Try again.");
       ctx.invalidateQueries();
-      return { request: purchaseRequestOut(row) };
+const resultV283 = { request: purchaseRequestOut(row) };
+      await saveClientRefResult(ctx, "addPurchaseRequest", args.clientRef, resultV283);
+      return resultV283;
     },
   }),
 
@@ -13594,10 +14902,17 @@ export const Actions = {
       ...managerAuth,
       id: z.number().int().positive(),
       status: z.enum(["pending", "ordered", "received"]),
+      clientRef: clientRefField,
     }),
     response: z.object({ request: purchaseRequestSchema }),
     async handler(ctx, args) {
       await requireStoreOrManager(ctx, args.token);
+      // Poora check v284 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, dohra nahi banta, pending nahi atkta.
+      const doneV284 = await storedClientRefResult<{ request: ReturnType<typeof purchaseRequestOut> }>(ctx, "setPurchaseStatus", args.clientRef);
+      if (doneV284) return doneV284;
       const db = ctx.db<typeof schema>();
       const rows = await db
         .select()
@@ -13607,11 +14922,45 @@ export const Actions = {
       const row = rows[0];
       if (!row) throw new Error("Purchase Required item not found. Refresh and try again.");
       if (row.status === "received") {
-        throw new Error(
-          `${row.itemName} is already Received and its quantity is in Store Stock — the status cannot go back.`,
-        );
+        // Poora check v283 band: Received aakhri hai aur
+        // samaan ek hi dafa badha hai. Wohi kaam kataar se
+        // dobara aaye (jawab phone tak na pohanchay ho) to
+        // galti par entry hamesha pending nahi atkegi —
+        // wahi Received jawab wapas jaata hai, samaan
+        // doosri dafa kabhi nahi badhta, status peeche
+        // kabhi nahi jaata.
+        const resultV284 = { request: purchaseRequestOut(row) };
+        await saveClientRefResult(ctx, "setPurchaseStatus", args.clientRef, resultV284);
+        return resultV284;
       }
       if (args.status === "received") {
+        // Poora check v289 band: Received ek hi dafa hota
+        // hai. Do jagah se ek saath Received dabay to
+        // samaan godam ki ginti mein ek hi dafa badhta
+        // hai — pehle wala band kar deta hai, doosra wohi
+        // Received jawab wapas le jaata hai.
+        const claimed = await db
+          .update(schema.purchaseRequests)
+          .set({ status: "received", receivedAt: new Date(), updatedAt: new Date() })
+          .where(
+            and(
+              eq(schema.purchaseRequests.id, row.id),
+              ne(schema.purchaseRequests.status, "received"),
+            ),
+          )
+          .returning({ id: schema.purchaseRequests.id });
+        if (claimed.length === 0) {
+          const fresh = await db
+            .select()
+            .from(schema.purchaseRequests)
+            .where(eq(schema.purchaseRequests.id, row.id))
+            .limit(1);
+          const resultV289 = {
+            request: purchaseRequestOut(fresh[0] ?? { ...row, status: "received" as const }),
+          };
+          await saveClientRefResult(ctx, "setPurchaseStatus", args.clientRef, resultV289);
+          return resultV289;
+        }
         // Quantity joins Store Stock by itself.
         const storeRows = await ensureStoreStock(ctx);
         const existing =
@@ -13625,13 +14974,23 @@ export const Actions = {
                   r.unit === row.unit,
               );
         if (existing) {
-          const quantityMilli = existing.quantityMilli + row.quantityMilli;
+          const updated = await db
+            .update(schema.storeStockItems)
+            .set({
+              quantityMilli: sql`quantity_milli + ${row.quantityMilli}`,
+              updatedAt: new Date(),
+            })
+            .where(eq(schema.storeStockItems.id, existing.id))
+            .returning({
+              quantityMilli: schema.storeStockItems.quantityMilli,
+            });
+          const quantityMilli =
+            updated[0]?.quantityMilli ??
+            existing.quantityMilli + row.quantityMilli;
           await db
             .update(schema.storeStockItems)
             .set({
-              quantityMilli,
               quantityText: `${qtyMilliLabel(quantityMilli)} ${existing.unit}`,
-              updatedAt: new Date(),
             })
             .where(eq(schema.storeStockItems.id, existing.id));
         } else {
@@ -13655,7 +15014,7 @@ export const Actions = {
         })
         .where(eq(schema.purchaseRequests.id, row.id));
       ctx.invalidateQueries();
-      return {
+      const resultV284 = {
         request: purchaseRequestOut({
           ...row,
           status: args.status,
@@ -13663,6 +15022,8 @@ export const Actions = {
             args.status === "received" ? new Date() : row.receivedAt,
         }),
       };
+      await saveClientRefResult(ctx, "setPurchaseStatus", args.clientRef, resultV284);
+      return resultV284;
     },
   }),
 
@@ -13672,10 +15033,17 @@ export const Actions = {
     request: z.object({
       ...managerAuth,
       id: z.number().int().positive(),
+      clientRef: clientRefField,
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
       await requireStore(ctx, args.token);
+      // Poora check v284 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, dohra nahi banta, pending nahi atkta.
+      const doneV284 = await storedClientRefResult<{ ok: boolean }>(ctx, "deletePurchaseRequest", args.clientRef);
+      if (doneV284) return doneV284;
       const db = ctx.db<typeof schema>();
       const rows = await db
         .select()
@@ -13693,7 +15061,9 @@ export const Actions = {
         .delete(schema.purchaseRequests)
         .where(eq(schema.purchaseRequests.id, row.id));
       ctx.invalidateQueries();
-      return { ok: true };
+      const resultV284 = { ok: true };
+      await saveClientRefResult(ctx, "deletePurchaseRequest", args.clientRef, resultV284);
+      return resultV284;
     },
   }),
 
@@ -13706,13 +15076,20 @@ export const Actions = {
       date: dayKeySchema,
       mode: z.enum(["draft", "submit"]),
       lines: z.array(inventoryLineInputSchema).max(500),
+      clientRef: clientRefField,
     }),
     response: z.object({ sheet: inventorySheetSchema }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v284 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, dohra nahi banta, pending nahi atkta.
+      const doneV284 = await storedClientRefResult<{ sheet: Awaited<ReturnType<typeof saveInventorySheet>> }>(ctx, "saveManagerDailyInventory", args.clientRef);
+      if (doneV284) return doneV284;
       const branch = await requireBranchCode(ctx, args.branchCode, "inventory sheet");
-      const date = requireDayKey(args.date, "inventory");
-      return {
+      const date = requireNotFutureDayKey(args.date, "inventory");
+      const resultV284 = {
         sheet: await saveInventorySheet(
           ctx,
           branch,
@@ -13723,6 +15100,8 @@ export const Actions = {
           true,
         ),
       };
+      await saveClientRefResult(ctx, "saveManagerDailyInventory", args.clientRef, resultV284);
+      return resultV284;
     },
   }),
 
@@ -13733,10 +15112,17 @@ export const Actions = {
       ...managerAuth,
       branchCode: z.string().trim().min(1).max(10),
       date: dayKeySchema,
+      clientRef: clientRefField,
     }),
     response: z.object({ sheet: inventorySheetSchema }),
     async handler(ctx, args) {
       await requireStoreOrManager(ctx, args.token);
+      // Poora check v284 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, dohra nahi banta, pending nahi atkta.
+      const doneV284 = await storedClientRefResult<{ sheet: Awaited<ReturnType<typeof buildInventorySheet>> }>(ctx, "reopenDailyInventory", args.clientRef);
+      if (doneV284) return doneV284;
       const branch = await requireBranchCode(ctx, args.branchCode, "inventory sheet");
       const date = requireDayKey(args.date, "inventory");
       const sheet = await findInventorySheet(ctx, branch.code, date);
@@ -13756,7 +15142,9 @@ export const Actions = {
         })
         .where(eq(schema.dailyInventorySheets.id, sheet.id));
       ctx.invalidateQueries();
-      return { sheet: await buildInventorySheet(ctx, branch, date) };
+      const resultV284 = { sheet: await buildInventorySheet(ctx, branch, date) };
+      await saveClientRefResult(ctx, "reopenDailyInventory", args.clientRef, resultV284);
+      return resultV284;
     },
   }),
 
@@ -13887,7 +15275,10 @@ export const Actions = {
       await requireManager(ctx, args.token);
       const allBranches = await loadBranches(ctx);
       const raw = args.billQuery.trim().toUpperCase();
-      const codeMatch = raw.match(/LD-([A-Z]{3})-/);
+      // Poora check v289 band: dukaan ka code hindsay wala
+      // bhi ho sakta hai (maslan RIF2) — bill dhoondhte
+      // waqt woh bhi pakda jata hai.
+      const codeMatch = raw.match(/LD-([A-Z]{3}\d*)-/);
       const digits = raw.match(/\d+/g);
       const billNo = digits ? Number(digits[digits.length - 1]) : 0;
       const empty = {
@@ -13952,11 +15343,14 @@ export const Actions = {
       reason: z.string().trim().min(1, "Write the refund reason.").max(200),
       refundDate: dayKeySchema,
       status: z.enum(["pending", "approved", "paid"]).default("pending"),
+      clientRef: clientRefField,
     }),
     response: z.object({ ok: z.boolean(), id: z.number() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
-      const refundDate = requireDayKey(args.refundDate, "refund");
+      const doneV283 = await storedClientRefResult<{ ok: boolean; id: number }>(ctx, "addManagerRefund", args.clientRef);
+      if (doneV283) return doneV283;
+      const refundDate = requireNotFutureDayKey(args.refundDate, "refund");
       const db = ctx.db<typeof schema>();
       const billRows = await db
         .select()
@@ -13968,6 +15362,14 @@ export const Actions = {
       if (bill.status !== "paid") {
         throw new Error(
           `This bill is ${bill.status.toUpperCase()}, not PAID — refund can only be added on a paid bill.`,
+        );
+      }
+      // Poora check v289 band: wapas paisay ki tareekh
+      // bill se pehle ki nahi hoti — pehle aisi entry
+      // ban jati thi aur hisaab ghalat din mein padta tha.
+      if (refundDate < bahrainDayKey(bill.closedAt ?? bill.createdAt)) {
+        throw new Error(
+          "Refund date is before this bill's date. Pick the real refund date — nothing was saved.",
         );
       }
       const existing = (await db.select().from(schema.refunds)).filter(
@@ -14003,7 +15405,9 @@ export const Actions = {
         detail: `Bill ${bill.billNo} · BD ${(args.amountFils / 1000).toFixed(3)} · Status: ${args.status} · Reason: ${args.reason.trim()}`,
       });
       ctx.invalidateQueries();
-      return { ok: true, id: inserted[0]?.id ?? 0 };
+const resultV283 = { ok: true, id: inserted[0]?.id ?? 0 };
+      await saveClientRefResult(ctx, "addManagerRefund", args.clientRef, resultV283);
+      return resultV283;
     },
   }),
 
@@ -14086,10 +15490,17 @@ export const Actions = {
       ...managerAuth,
       id: z.number().int().positive(),
       status: z.enum(["pending", "approved", "paid"]),
+      clientRef: clientRefField,
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
       await requireFinance(ctx, args.token);
+      // Poora check v284 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, dohra nahi banta, pending nahi atkta.
+      const doneV284 = await storedClientRefResult<{ ok: boolean }>(ctx, "setManagerRefundStatus", args.clientRef);
+      if (doneV284) return doneV284;
       const db = ctx.db<typeof schema>();
       const rows = await db
         .select()
@@ -14119,21 +15530,32 @@ export const Actions = {
         detail: `Bill ${row.billNo} · BD ${(row.amountFils / 1000).toFixed(3)} · ${row.status} → ${args.status}`,
       });
       ctx.invalidateQueries();
-      return { ok: true };
+      const resultV284 = { ok: true };
+      await saveClientRefResult(ctx, "setManagerRefundStatus", args.clientRef, resultV284);
+      return resultV284;
     },
   }),
 
   deleteManagerRefund: defineAction({
     description:
       "Owner/Manager FINANCE Refunds section: deletes a refund entry (for example added by mistake), so it stops counting anywhere. Manager only.",
-    request: z.object({ ...managerAuth, id: z.number().int().positive() }),
+    request: z.object({ clientRef: clientRefField, ...managerAuth, id: z.number().int().positive() }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v285 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, purani haalat nayi ko peeche nahi karti,
+      // "not found" par pending nahi atkta.
+      const doneV285 = await storedClientRefResult<{ ok: boolean }>(ctx, "deleteManagerRefund", args.clientRef);
+      if (doneV285) return doneV285;
       const db = ctx.db<typeof schema>();
       await db.delete(schema.refunds).where(eq(schema.refunds.id, args.id));
       ctx.invalidateQueries();
-      return { ok: true };
+      const resultV285 = { ok: true };
+      await saveClientRefResult(ctx, "deleteManagerRefund", args.clientRef, resultV285);
+      return resultV285;
     },
   }),
 
@@ -14347,7 +15769,7 @@ export const Actions = {
 
   listManagerCashSummaries: defineAction({
     description:
-      "Owner/Manager and Accounts dashboard Cash Out Bills: saved Cash Out summary bills across all branches (or one branch), optionally only one period (Today / Last 7 Days / Last 30 Days / This Month, Bahrain days; default all recent), each exactly as it came out with counted / expected / short-over difference, so the manager or Accounts can open, print and download any Cash Out bill. Read only — Accounts cannot perform Cash Out or approve a short/over Cash Out. A short/over Cash Out bill itself carries the SHORT by BD X.XXX / OVER by BD X.XXX line and the branch worker's written Reason / Incident Report (managerReason) under it, so the manager's open, print and download show both, same as the branch receipt. An exact Cash Out bill carries neither.",
+      "Owner/Manager and Accounts dashboard Cash Out Bills: saved Cash Out summary bills across all branches (or one branch), optionally only one period (Today / Last 7 Days / Last 30 Days / This Month, Bahrain days; default all recent), each exactly as it came out with counted / expected / short-over difference, so the manager or Accounts can open, print and download any Cash Out bill. Read only — Accounts cannot perform Cash Out or approve a short/over Cash Out. A short/over Cash Out bill itself carries the SHORT by BD X.XXX / OVER by BD X.XXX line and the branch worker's written Reason / Incident Report (managerReason) under it, so the manager's open, print and download show both, same as the branch receipt. An exact Cash Out bill carries neither. approvedCashOuts (owner order 2026-12-21) are short/over Cash Outs the manager has approved while the branch Finish Cash Out press is still left: their counted / expected / difference, reason and approval time stay listed here (branch filter applies, period filter never hides them) so the data never disappears after manager approval; on Finish the full saved bill replaces the entry.",
     request: z.object({
       token: z.string().trim().min(1).max(200),
       // "" = all branches.
@@ -14359,7 +15781,26 @@ export const Actions = {
         .default("all"),
       limit: z.number().int().positive().max(500).default(50),
     }),
-    response: z.object({ summaries: z.array(managerCashSummarySchema) }),
+    response: z.object({
+      summaries: z.array(managerCashSummarySchema),
+      // Manager-approved short/over Cash Out, branch Finish
+      // baaki (owner order 2026-12-21): data Cash Out Bills
+      // mein rehta hai, gayab nahi hota.
+      approvedCashOuts: z.array(
+        z.object({
+          id: z.number(),
+          branchCode: z.string(),
+          branchName: z.string(),
+          countedFils: z.number(),
+          expectedFils: z.number(),
+          differenceFils: z.number(),
+          reason: z.string(),
+          reasonOption: z.string(),
+          requestedAt: z.string(),
+          approvedAt: z.string(),
+        }),
+      ),
+    }),
     async handler(ctx, args) {
       await requireFinance(ctx, args.token);
       const db = ctx.db<typeof schema>();
@@ -14393,7 +15834,54 @@ export const Actions = {
         }
         if (summaries.length >= args.limit) break;
       }
-      return { summaries };
+      // Manager-approved, Finish baaki: ye data Cash Out
+      // Bills mein rehta hai (owner order 2026-12-21).
+      // Branch filter lagta hai, period filter kabhi nahi
+      // chhupata — kal approve hua aur Finish aaj baaki hai
+      // to aaj ke period mein bhi dikhega. Saved bill ban
+      // jaye to entry hat kar pakka bill aa jata hai (ek
+      // Cash Out do jagah nahi).
+      const branches = await loadBranches(ctx);
+      const approvedRows = await db
+        .select()
+        .from(schema.voidApprovals)
+        .where(
+          and(
+            eq(schema.voidApprovals.kind, "cashout"),
+            eq(schema.voidApprovals.status, "approved"),
+          ),
+        )
+        .orderBy(desc(schema.voidApprovals.id))
+        .limit(20);
+      const approvedCashOuts = approvedRows
+        .filter(
+          (r) => !args.branchCode || r.branchCode === args.branchCode,
+        )
+        .filter(
+          (r) =>
+            !rows.some(
+              (sum) =>
+                sum.branchCode === r.branchCode &&
+                sum.countedFils === r.countedFils &&
+                sum.expectedFils === r.expectedFils &&
+                sum.differenceFils === r.differenceFils &&
+                sum.createdAt.getTime() >=
+                  r.createdAt.getTime() - 10 * 60 * 1000,
+            ),
+        )
+        .map((r) => ({
+          id: r.id,
+          branchCode: r.branchCode,
+          branchName: branchNameOf(r.branchCode, branches),
+          countedFils: r.countedFils,
+          expectedFils: r.expectedFils,
+          differenceFils: r.differenceFils,
+          reason: r.managerReason,
+          reasonOption: r.reasonOption,
+          requestedAt: r.createdAt.toISOString(),
+          approvedAt: r.updatedAt.toISOString(),
+        }));
+      return { summaries, approvedCashOuts };
     },
   }),
 
@@ -14774,6 +16262,7 @@ export const Actions = {
     description:
       "Owner/Manager section My Account, Shop Settings: the manager changes the shop name, company name and the receipt note shown at the bottom of receipts, for every branch. VAT stays fixed at 10% included and the VAT ID / TRN stays the demo number 200000000000001 — the original company TRN is never shown or saved. Manager only — Accounts and branch workers cannot change shop settings.",
     request: z.object({
+      clientRef: clientRefField,
       token: z.string().trim().min(1).max(200),
       shopName: z.string().trim().min(1, "Shop name is empty").max(60),
       companyName: z
@@ -14793,6 +16282,13 @@ export const Actions = {
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v285 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, purani haalat nayi ko peeche nahi karti,
+      // "not found" par pending nahi atkta.
+      const doneV285 = await storedClientRefResult<{ ok: boolean }>(ctx, "saveManagerShopSettings", args.clientRef);
+      if (doneV285) return doneV285;
       await saveSetting(ctx, "shopName", args.shopName);
       await saveSetting(ctx, "companyName", args.companyName);
       // Demo VAT number only: whatever is sent, only the demo
@@ -14807,7 +16303,9 @@ export const Actions = {
           set: { value: args.receiptNote },
         });
       ctx.invalidateQueries();
-      return { ok: true };
+      const resultV285 = { ok: true };
+      await saveClientRefResult(ctx, "saveManagerShopSettings", args.clientRef, resultV285);
+      return resultV285;
     },
   }),
 
@@ -14823,17 +16321,19 @@ export const Actions = {
       building: z.string().trim().max(30).default(""),
       shop: z.string().trim().max(30).default(""),
       phone: z.string().trim().max(30).default(""),
+      clientRef: clientRefField,
     }),
     response: z.object({ branch: branchSchema }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      const doneV283 = await storedClientRefResult<{ branch: Branch }>(ctx, "addManagerBranch", args.clientRef);
+      if (doneV283) return doneV283;
       const branches = await loadBranches(ctx);
-      const name = args.name.trim();
-      if (
-        branches.some(
-          (b) => b.name.toLowerCase() === name.toLowerCase(),
-        )
-      ) {
+      const name = args.name.trim().replace(/\s+/g, " ");
+      // Poora check v289 band: khaali jagah zyada likhne se
+      // wohi naam doosri dafa nahi banta (dukaan, menu
+      // cheez, category — sab jagah wohi band).
+      if (branches.some((b) => sameRecordName(b.name, name))) {
         throw new Error(
           `A branch named ${name} already exists. Write a different branch name.`,
         );
@@ -14856,8 +16356,12 @@ export const Actions = {
         code = `${base}${suffix}`;
         suffix += 1;
       }
-      const billBase =
-        Math.max(...branches.map((b) => b.billBase)) + 100000;
+      // Poora check v280: saari dukaanain miti hon to bill
+      // number kharab (minus wala) na bane — pehli dukaan
+      // wahi 100001 se shuru hoti hai. Band hai.
+      const billBase = branches.length
+        ? Math.max(...branches.map((b) => b.billBase)) + 100000
+        : 100001;
       const addrParts = [
         args.shop.trim() ? `Shop ${args.shop.trim()}` : "",
         args.building.trim() ? `Building ${args.building.trim()}` : "",
@@ -14877,7 +16381,9 @@ export const Actions = {
       };
       await saveBranches(ctx, [...branches, branch]);
       ctx.invalidateQueries();
-      return { branch };
+const resultV283 = { branch };
+      await saveClientRefResult(ctx, "addManagerBranch", args.clientRef, resultV283);
+      return resultV283;
     },
   }),
 
@@ -14885,6 +16391,7 @@ export const Actions = {
     description:
       "Owner/Manager section My Account, Shop Settings: the manager edits one branch's name, area and address (the branch phone stays its demo number — original branch numbers are never shown or saved), and can close (deactivate) or re-open it. A closed branch cannot log in, but its old bills and reports stay in every report. The branch code and bill series never change. Manager only — Accounts and branch workers cannot edit a branch.",
     request: z.object({
+      clientRef: clientRefField,
       token: z.string().trim().min(1).max(200),
       branchCode: z.string().trim().min(1).max(10),
       name: z.string().trim().min(1, "Write the branch name").max(60),
@@ -14896,16 +16403,21 @@ export const Actions = {
     response: z.object({ branch: branchSchema }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v285 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, purani haalat nayi ko peeche nahi karti,
+      // "not found" par pending nahi atkta.
+      const doneV285 = await storedClientRefResult<{ branch: Branch }>(ctx, "updateManagerBranch", args.clientRef);
+      if (doneV285) return doneV285;
       const branches = await loadBranches(ctx);
       const index = branches.findIndex((b) => b.code === args.branchCode);
       const current = branches[index];
       if (!current) throw new Error("Branch not found. Choose the branch again.");
-      const name = args.name.trim();
+      const name = args.name.trim().replace(/\s+/g, " ");
       if (
         branches.some(
-          (b) =>
-            b.code !== args.branchCode &&
-            b.name.toLowerCase() === name.toLowerCase(),
+          (b) => b.code !== args.branchCode && sameRecordName(b.name, name),
         )
       ) {
         throw new Error(
@@ -14925,7 +16437,9 @@ export const Actions = {
       next[index] = branch;
       await saveBranches(ctx, next);
       ctx.invalidateQueries();
-      return { branch };
+      const resultV285 = { branch };
+      await saveClientRefResult(ctx, "updateManagerBranch", args.clientRef, resultV285);
+      return resultV285;
     },
   }),
 
@@ -14935,35 +16449,88 @@ export const Actions = {
     request: z.object({
       token: z.string().trim().min(1).max(200),
       branchCode: z.string().trim().min(1).max(10),
+      clientRef: clientRefField,
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v284 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, dohra nahi banta, pending nahi atkta.
+      const doneV284 = await storedClientRefResult<{ ok: boolean }>(ctx, "deleteManagerBranch", args.clientRef);
+      if (doneV284) return doneV284;
       const branches = await loadBranches(ctx);
       const branch = branches.find((b) => b.code === args.branchCode);
       if (!branch) throw new Error("Branch not found. Choose the branch again.");
       const db = ctx.db<typeof schema>();
-      const billRows = await db
-        .select()
-        .from(schema.bills)
-        .where(eq(schema.bills.branchCode, branch.code))
-        .limit(1);
-      const summaryRows = await db
-        .select()
-        .from(schema.cashSummaries)
-        .where(eq(schema.cashSummaries.branchCode, branch.code))
-        .limit(1);
-      if (billRows.length > 0 || summaryRows.length > 0) {
-        throw new Error(
-          `Lofty ${branch.name} Branch has bills, so it cannot be deleted. Close the branch instead — old bills and reports will stay.`,
-        );
+      // Poora check v280 — dukaan mitana band (locked):
+      // sirf bill nahi, dukaan ka koi bhi kaam ho (Cash In,
+      // kharcha, staff, stock, inventory, waste, bheji hui
+      // inventory, haazri) to dukaan mit-ti nahi, band hoti
+      // hai. Pehle sirf bill dekha jata tha: Cash In wali
+      // dukaan mit jati thi aur wohi naam dobara banane par
+      // purana Cash In / password / PIN wapas aa jata tha.
+      const branchTables = [
+        schema.bills,
+        schema.cashSummaries,
+        schema.cashMovements,
+        schema.managerExpenses,
+        schema.staff,
+        schema.attendance,
+        schema.stockItems,
+        schema.wasteLog,
+        schema.dailyInventorySheets,
+        schema.sentInventory,
+        schema.staffPunches,
+        schema.voidApprovals,
+        schema.additionalOrders,
+        schema.inventoryReceipts,
+      ] as const;
+      for (const table of branchTables) {
+        const rows = await db
+          .select()
+          .from(table as typeof schema.bills)
+          .where(
+            eq(
+              (table as typeof schema.bills).branchCode,
+              branch.code,
+            ),
+          )
+          .limit(1);
+        if (rows.length > 0) {
+          throw new Error(
+            `Lofty ${branch.name} Branch has bills or other saved work, so it cannot be deleted. Close the branch instead — old bills and reports will stay.`,
+          );
+        }
       }
+      // Miti hui dukaan ki apni setting / login / PIN bhi
+      // saath jata hai, taake wohi naam dobara bane to
+      // purana kuch wapas na aaye.
+      for (const key of [
+        `printer:${branch.code}`,
+        `branchTiles:${branch.code}`,
+        `branchPw:${branch.code}`,
+        `workerPin:${branch.code}`,
+        `branchEmail:${branch.code}`,
+        `branchPhone:${branch.code}`,
+      ]) {
+        await saveSetting(ctx, key, "");
+      }
+      await db
+        .delete(schema.authSessions)
+        .where(eq(schema.authSessions.branchCode, branch.code));
+      await db
+        .delete(schema.branchPresence)
+        .where(eq(schema.branchPresence.branchCode, branch.code));
       await saveBranches(
         ctx,
         branches.filter((b) => b.code !== branch.code),
       );
       ctx.invalidateQueries();
-      return { ok: true };
+      const resultV284 = { ok: true };
+      await saveClientRefResult(ctx, "deleteManagerBranch", args.clientRef, resultV284);
+      return resultV284;
     },
   }),
 
@@ -15182,35 +16749,57 @@ export const Actions = {
         )
         .max(30)
         .optional(),
+      clientRef: clientRefField,
     }),
     response: z.object({ id: z.number(), categoryId: z.number().nullable() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      const doneV283 = await storedClientRefResult<{ id: number; categoryId: number | null }>(ctx, "saveManagerItem", args.clientRef);
+      if (doneV283) return doneV283;
       const db = ctx.db<typeof schema>();
       let categoryId = args.categoryId;
       if (args.newCategoryName) {
         const cats = await db.select().from(schema.categories);
-        const existing = cats.find(
-          (c) =>
-            c.name.trim().toLowerCase() ===
-            args.newCategoryName.toLowerCase(),
+        const existing = cats.find((c) =>
+          sameRecordName(c.name, args.newCategoryName),
         );
         if (existing) {
           categoryId = existing.id;
         } else {
           const [row] = await db
             .insert(schema.categories)
-            .values({ name: args.newCategoryName, sort: 999 })
+            .values({
+            name: args.newCategoryName.trim().replace(/\s+/g, " "),
+            sort: 999,
+          })
             .returning();
           categoryId = row?.id ?? null;
         }
       }
+      // Poora check v286 band: jo cheez hai hi nahi usay
+      // badalna jhoota save nahi dikhata, aur jo category
+      // hai hi nahi us mein cheez pad kar punching se
+      // chhupti nahi — dono par saaf galti aati hai, kuch
+      // save nahi hota. Band hai, wapas nahi hile ga.
+      if (categoryId !== null && !args.newCategoryName) {
+        const cats = await db.select().from(schema.categories);
+        if (!cats.some((c) => c.id === categoryId)) {
+          throw new Error(
+            "That category is not in the menu any more. Choose the category again — nothing was saved.",
+          );
+        }
+      }
       const allItems = await db.select().from(schema.items);
+      if (args.id && !allItems.some((i) => i.id === args.id)) {
+        throw new Error(
+          "That menu item is not in the menu any more. Refresh the Menu and try again — nothing was saved.",
+        );
+      }
       const duplicate = allItems.find(
         (i) =>
           i.id !== args.id &&
           i.categoryId === categoryId &&
-          i.name.trim().toLowerCase() === args.name.toLowerCase(),
+          sameRecordName(i.name, args.name),
       );
       if (duplicate) {
         throw new Error(
@@ -15220,7 +16809,7 @@ export const Actions = {
       const recipe = args.recipe;
       const values = {
         categoryId,
-        name: args.name,
+        name: args.name.trim().replace(/\s+/g, " "),
         priceFils: args.priceFils,
         active: args.active ? 1 : 0,
         // Saving structured rows retires the old free-text
@@ -15274,7 +16863,9 @@ export const Actions = {
           : `Price BD ${(args.priceFils / 1000).toFixed(3)}`,
       });
       ctx.invalidateQueries();
-      return { id: itemId, categoryId };
+const resultV283 = { id: itemId, categoryId };
+      await saveClientRefResult(ctx, "saveManagerItem", args.clientRef, resultV283);
+      return resultV283;
     },
   }),
 
@@ -15282,12 +16873,20 @@ export const Actions = {
     description:
       "Owner/Manager section Menu: deletes a menu item permanently from every branch's punching screen; old bills keep the item name and price they were punched with.",
     request: z.object({
+      clientRef: clientRefField,
       token: z.string().trim().min(1).max(200),
       id: z.number().int().positive(),
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v285 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, purani haalat nayi ko peeche nahi karti,
+      // "not found" par pending nahi atkta.
+      const doneV285 = await storedClientRefResult<{ ok: boolean }>(ctx, "deleteManagerItem", args.clientRef);
+      if (doneV285) return doneV285;
       const db = ctx.db<typeof schema>();
       const itemRows = await db
         .select()
@@ -15307,7 +16906,9 @@ export const Actions = {
           : "",
       });
       ctx.invalidateQueries();
-      return { ok: true };
+      const resultV285 = { ok: true };
+      await saveClientRefResult(ctx, "deleteManagerItem", args.clientRef, resultV285);
+      return resultV285;
     },
   }),
 
@@ -15318,16 +16919,22 @@ export const Actions = {
       token: z.string().trim().min(1).max(200),
       id: z.number().int().positive().nullable(),
       name: z.string().trim().min(1, "Category name is empty").max(60),
+      clientRef: clientRefField,
     }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v284 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, dohra nahi banta, pending nahi atkta.
+      const doneV284 = await storedClientRefResult<{ id: number }>(ctx, "saveManagerCategory", args.clientRef);
+      if (doneV284) return doneV284;
       const db = ctx.db<typeof schema>();
       const cats = await db.select().from(schema.categories);
+      const cleanName = args.name.trim().replace(/\s+/g, " ");
       const duplicate = cats.find(
-        (c) =>
-          c.id !== args.id &&
-          c.name.trim().toLowerCase() === args.name.toLowerCase(),
+        (c) => c.id !== args.id && sameRecordName(c.name, args.name),
       );
       if (duplicate) {
         throw new Error(
@@ -15335,9 +16942,16 @@ export const Actions = {
         );
       }
       if (args.id) {
+        // Poora check v286 band: jo category hai hi nahi
+        // us ka naam badalna jhoota save nahi dikhata.
+        if (!cats.some((c) => c.id === args.id)) {
+          throw new Error(
+            "That category is not in the menu any more. Refresh the Menu and try again — nothing was saved.",
+          );
+        }
         await db
           .update(schema.categories)
-          .set({ name: args.name })
+          .set({ name: cleanName })
           .where(eq(schema.categories.id, args.id));
         await logSecurityEvent(ctx, {
           kind: "menu_category_saved",
@@ -15346,11 +16960,13 @@ export const Actions = {
           detail: "",
         });
         ctx.invalidateQueries();
-        return { id: args.id };
+        const resultV284 = { id: args.id };
+        await saveClientRefResult(ctx, "saveManagerCategory", args.clientRef, resultV284);
+        return resultV284;
       }
       const [row] = await db
         .insert(schema.categories)
-        .values({ name: args.name, sort: 999 })
+        .values({ name: cleanName, sort: 999 })
         .returning();
       await logSecurityEvent(ctx, {
         kind: "menu_category_saved",
@@ -15359,7 +16975,9 @@ export const Actions = {
         detail: "",
       });
       ctx.invalidateQueries();
-      return { id: row?.id ?? 0 };
+      const resultV284 = { id: row?.id ?? 0 };
+      await saveClientRefResult(ctx, "saveManagerCategory", args.clientRef, resultV284);
+      return resultV284;
     },
   }),
 
@@ -15367,12 +16985,20 @@ export const Actions = {
     description:
       "Owner/Manager section Menu: deletes a menu category; its items stay in the menu without a category until the manager puts them in one.",
     request: z.object({
+      clientRef: clientRefField,
       token: z.string().trim().min(1).max(200),
       id: z.number().int().positive(),
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v285 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, purani haalat nayi ko peeche nahi karti,
+      // "not found" par pending nahi atkta.
+      const doneV285 = await storedClientRefResult<{ ok: boolean }>(ctx, "deleteManagerCategory", args.clientRef);
+      if (doneV285) return doneV285;
       const db = ctx.db<typeof schema>();
       const catRows = await db
         .select()
@@ -15393,7 +17019,9 @@ export const Actions = {
         detail: "",
       });
       ctx.invalidateQueries();
-      return { ok: true };
+      const resultV285 = { ok: true };
+      await saveClientRefResult(ctx, "deleteManagerCategory", args.clientRef, resultV285);
+      return resultV285;
     },
   }),
 
@@ -16211,12 +17839,17 @@ export const Actions = {
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
       const session = await findAuthSession(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const tokenHash = await sha256(
+        `lofty-session-token:${args.token}`,
+      );
       if (session) {
-        const db = ctx.db<typeof schema>();
+        // Is parchi ki saari copies band — koi copy reh jaye
+        // to Logout ke baad parchi dobara zinda na ho.
         await db
           .update(schema.authSessions)
           .set({ revokedAt: new Date() })
-          .where(eq(schema.authSessions.id, session.id));
+          .where(eq(schema.authSessions.tokenHash, tokenHash));
         const role = session.role as SecurityRole;
         await logSecurityEvent(ctx, {
           kind: "logout",
@@ -16228,6 +17861,27 @@ export const Actions = {
             : session.device,
         });
         ctx.invalidateQueries();
+      } else {
+        // Copy gayab ho (server data file nayi) lekin parchi
+        // mohar wali ho to band wali copy likh do — khud
+        // Logout dabane ke baad woh parchi kabhi wapas andar
+        // na aaye. Sirf khud Logout par bahar, aur Logout
+        // pakka band.
+        const verified = await verifySignedSessionToken(ctx, args.token);
+        if (verified && !(await sessionTokenRevoked(ctx, args.token))) {
+          await insertAuthSessionRow(
+            ctx,
+            args.token,
+            verified.role,
+            verified.branchCode,
+            "",
+          );
+          await db
+            .update(schema.authSessions)
+            .set({ revokedAt: new Date() })
+            .where(eq(schema.authSessions.tokenHash, tokenHash));
+          ctx.invalidateQueries();
+        }
       }
       return { ok: true };
     },
@@ -16465,6 +18119,24 @@ export const Actions = {
       // band ka band. Naya Cash In hamesha aakhri Cash Out ke
       // baad ka likha jayega.
       let movementAt = clientDate(args.clientCreatedAt);
+      let cashInClaimKey = "";
+      if (args.kind === "in" && !args.clientCreatedAt) {
+        // Poora check v289 band: do jagah se ek saath
+        // Cash In dabay to ek hi banta hai, dohra Cash In
+        // drawer ka hisaab kabhi nahi bigaadta.
+        const lastOutIdRows = await db
+          .select({ id: schema.cashSummaries.id })
+          .from(schema.cashSummaries)
+          .where(eq(schema.cashSummaries.branchCode, branch.code))
+          .orderBy(desc(schema.cashSummaries.id))
+          .limit(1);
+        cashInClaimKey = `shiftClaim:in:${branch.code}:${lastOutIdRows[0]?.id ?? 0}`;
+        if (!(await claimShiftOnce(ctx, cashInClaimKey))) {
+          throw new Error(
+            "Cash In is already done for this shift. Cash Out first — then Cash In opens again for the next shift.",
+          );
+        }
+      }
       if (args.kind === "in") {
         const lastOutRows = await db
           .select({ createdAt: schema.cashSummaries.createdAt })
@@ -16484,18 +18156,25 @@ export const Actions = {
         )
           movementAt = new Date(lastOutAt.getTime() + 1000);
       }
-      const [row] = await db
-        .insert(schema.cashMovements)
-        .values({
-          branchCode: branch.code,
-          kind: args.kind,
-          amountFils,
-          reason: args.reason,
-          denominations: counted.length ? JSON.stringify(counted) : "",
-          clientRef: args.clientRef,
-          createdAt: movementAt,
-        })
-        .returning();
+      let row: typeof schema.cashMovements.$inferSelect | undefined;
+      try {
+        const insertedMovement = await db
+          .insert(schema.cashMovements)
+          .values({
+            branchCode: branch.code,
+            kind: args.kind,
+            amountFils,
+            reason: args.reason,
+            denominations: counted.length ? JSON.stringify(counted) : "",
+            clientRef: args.clientRef,
+            createdAt: movementAt,
+          })
+          .returning();
+        row = insertedMovement[0];
+      } catch (e) {
+        if (cashInClaimKey) await releaseShiftClaim(ctx, cashInClaimKey);
+        throw e;
+      }
       if (!gateOpen)
         await logOfflineEntryReview(
           ctx,
@@ -16543,7 +18222,23 @@ export const Actions = {
         .orderBy(desc(schema.cashMovements.id))
         .limit(60);
       const todayKey = bahrainDayKey(new Date());
-      const today = rows.filter((r) => bahrainDayKey(r.createdAt) === todayKey);
+      // Poora check v289 band: aaj ka Cash In / Cash Out
+      // entry wala hisaab poore din ka hai. Pehle sirf
+      // aakhri 60 entry mein se gina jata tha — din mein
+      // 60 se zyada entry hon to aaj ka hisaab kam
+      // dikhta tha.
+      const todayRows = await db
+        .select()
+        .from(schema.cashMovements)
+        .where(
+          and(
+            eq(schema.cashMovements.branchCode, branch.code),
+            sql`created_at >= ${bahrainDayStart(0).getTime()}`,
+          ),
+        );
+      const today = todayRows.filter(
+        (r) => bahrainDayKey(r.createdAt) === todayKey,
+      );
       return {
         movements: rows.map((r) => ({
           id: r.id,
@@ -16860,7 +18555,10 @@ export const Actions = {
       // jayega, warna menu khula ka khula reh jata tha.
       let summaryAt = clientDate(args.clientCreatedAt);
       const lastInRows = await db
-        .select({ createdAt: schema.cashMovements.createdAt })
+        .select({
+          id: schema.cashMovements.id,
+          createdAt: schema.cashMovements.createdAt,
+        })
         .from(schema.cashMovements)
         .where(
           and(
@@ -16882,9 +18580,23 @@ export const Actions = {
         lastInAt.getTime() - summaryAt.getTime() <= 5 * 60 * 1000
       )
         summaryAt = new Date(lastInAt.getTime() + 1000);
-      const [row] = await db
-        .insert(schema.cashSummaries)
-        .values({
+      // Poora check v289 band: do jagah se ek saath
+      // Finish Cash Out dabay to Cash Out bill ek hi
+      // banta hai, dohra bill kabhi nahi.
+      let cashOutClaimKey = "";
+      if (!args.clientCreatedAt && !args.offlineQueued) {
+        cashOutClaimKey = `shiftClaim:out:${branch.code}:${lastInRows[0]?.id ?? 0}`;
+        if (!(await claimShiftOnce(ctx, cashOutClaimKey))) {
+          throw new Error(
+            "Cash Out is already saved for this shift. Refresh — the saved Cash Out bill is in Cash Out Bills.",
+          );
+        }
+      }
+      let row: typeof schema.cashSummaries.$inferSelect | undefined;
+      try {
+        const insertedSummary = await db
+          .insert(schema.cashSummaries)
+          .values({
           branchCode: branch.code,
           workerName: args.workerName,
           countedFils: summary.countedFils,
@@ -16900,9 +18612,17 @@ export const Actions = {
           reasonOption,
           clientRef: args.clientRef,
           createdAt: summaryAt,
-        })
-        .returning();
-      if (!row) throw new Error("Cash Out could not be saved. Try again.");
+          })
+          .returning();
+        row = insertedSummary[0];
+      } catch (e) {
+        if (cashOutClaimKey) await releaseShiftClaim(ctx, cashOutClaimKey);
+        throw e;
+      }
+      if (!row) {
+        if (cashOutClaimKey) await releaseShiftClaim(ctx, cashOutClaimKey);
+        throw new Error("Cash Out could not be saved. Try again.");
+      }
       const saved: CashSummary = {
         ...summary,
         managerReason: reason,
@@ -17062,6 +18782,71 @@ export const Actions = {
     },
   }),
 
+  // Themes parhna: har screen apna rang server se leti hai —
+  // pehli screen apna mainTheme, branch apna branchTheme,
+  // Owner / Manager / Accounts / Store Keeper apna
+  // ownerTheme. Sirf rang ke naam hain, koi khufiya cheez
+  // nahi; badalna sirf neeche wala manager action hai.
+  getThemeSettings: defineAction({
+    description:
+      "Loads the saved colour themes: the Main Page Theme for the first screen before login, the Owner Theme for Owner / Manager, Accounts and Store Keeper screens and the separate Branch Theme for every branch screen. Read-only here — themes are changed only in Owner / Manager > My Profile > Themes, and a tapped colour applies only after the Save button below is pressed.",
+    request: z.object({}),
+    response: z.object({ settings: themeSettingsSchema }),
+    async handler(ctx) {
+      return { settings: await loadThemeSettings(ctx) };
+    },
+  }),
+
+  // Themes badalna sirf Owner / Manager (owner order
+  // 2026-12-21): My Profile > Themes mein Main Page Theme,
+  // Owner Theme aur Branch Theme alag alag chune jate hain;
+  // rang dabane se sirf chunna hota hai, neeche Save dabane
+  // par hi ye action teenon server par save karta hai aur
+  // tab hi rang lagta hai, har phone aur computer par.
+  // Branch, Accounts aur Store Keeper ye setting nahi
+  // badal sakte.
+  saveManagerThemeSettings: defineAction({
+    description:
+      "Owner/Manager My Profile > Themes screen, Save button: saves the Main Page Theme (first screen before login), the Owner Theme (Owner / Manager, Accounts and Store Keeper screens), the separate Branch Theme (every branch screen) and the Theme Lock on the server — a tapped colour applies only when Save is pressed, and while the Theme Lock is on the colours cannot change at all until it is unlocked and saved — so the chosen colours stay saved after logout, reload and restart and show on every phone and computer. Manager only — branch, Accounts and Store Keeper logins cannot change themes and never see the lock.",
+    request: z.object({
+      ...managerAuth,
+      settings: themeSettingsSchema,
+    }),
+    response: z.object({
+      settings: themeSettingsSchema,
+      saved: z.literal(true),
+    }),
+    async handler(
+      ctx,
+      args,
+    ): Promise<{ settings: ThemeSettings; saved: true }> {
+      await requireManager(ctx, args.token);
+      // Band laga ho to rang nahi hilta (owner order
+      // 2026-12-21): band kholna alag save hai jis mein
+      // rang waisay ke waisay rehte hain; band ke saath
+      // rang badal kar bhejna server rok deta hai, kuch
+      // save nahi hota.
+      const current = await loadThemeSettings(ctx);
+      if (
+        current.locked &&
+        (args.settings.mainTheme !== current.mainTheme ||
+          args.settings.ownerTheme !== current.ownerTheme ||
+          args.settings.branchTheme !== current.branchTheme)
+      ) {
+        throw new Error(
+          "Themes are locked. Unlock the Theme Lock and press Save first, then change the colours.",
+        );
+      }
+      await saveSetting(
+        ctx,
+        "themeSettingsJson",
+        JSON.stringify(args.settings),
+      );
+      ctx.invalidateQueries();
+      return { settings: args.settings, saved: true };
+    },
+  }),
+
   // Settings Alert Email Address (owner order 2026-12-18): its
   // own option inside Owner/Manager My Account. The manager
   // writes the email address where notification email alerts
@@ -17110,17 +18895,27 @@ export const Actions = {
         .trim()
         .min(1, "Write the payment method name first.")
         .max(30, "Payment method name is too long — keep it short."),
+      clientRef: clientRefField,
     }),
     response: z.object({ methods: z.array(paymentMethodSchema) }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      const doneV283 = await storedClientRefResult<{ methods: { name: string; active: boolean }[] }>(ctx, "addManagerPaymentMethod", args.clientRef);
+      if (doneV283) return doneV283;
       const name = args.name.replace(/\s+/g, " ");
       if (name.includes("+")) {
         throw new Error(
           "Payment method name cannot have a + sign. Write the name without it.",
         );
       }
-      if (name.toLowerCase() === "unpaid") {
+      // Poora check v289 band: On Account aur Other mitaye
+      // hue hain (malik ka hukam) — paisay walay dabbon ki
+      // fehrist se woh naam dobara nahi bante.
+      if (
+        name.toLowerCase() === "unpaid" ||
+        name.toLowerCase() === "on account" ||
+        name.toLowerCase() === "other"
+      ) {
         throw new Error("That name cannot be a payment method. Write another name.");
       }
       const methods = await loadPaymentMethods(ctx);
@@ -17135,7 +18930,9 @@ export const Actions = {
         );
       }
       methods.push({ name, active: true });
-      return { methods: await savePaymentMethods(ctx, methods) };
+const resultV283 = { methods: await savePaymentMethods(ctx, methods) };
+      await saveClientRefResult(ctx, "addManagerPaymentMethod", args.clientRef, resultV283);
+      return resultV283;
     },
   }),
 
@@ -17143,6 +18940,7 @@ export const Actions = {
     description:
       "Owner/Manager Payment Methods option: turns one punching payment method ON or OFF. OFF hides it from the punching payment screen in every branch (old bills keep their payment name); ON shows it again. Cash cannot be turned OFF — the Cash In / Cash Out drawer needs it. Manager only.",
     request: z.object({
+      clientRef: clientRefField,
       token: z.string().max(200),
       name: z.string().trim().min(1).max(30),
       active: z.boolean(),
@@ -17150,6 +18948,13 @@ export const Actions = {
     response: z.object({ methods: z.array(paymentMethodSchema) }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v285 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, purani haalat nayi ko peeche nahi karti,
+      // "not found" par pending nahi atkta.
+      const doneV285 = await storedClientRefResult<{ methods: { name: string; active: boolean }[] }>(ctx, "setManagerPaymentMethodActive", args.clientRef);
+      if (doneV285) return doneV285;
       if (args.name.toLowerCase() === "cash" && !args.active) {
         throw new Error(
           "Cash cannot be turned OFF — the Cash In / Cash Out drawer needs Cash.",
@@ -17165,7 +18970,9 @@ export const Actions = {
         );
       }
       method.active = args.active;
-      return { methods: await savePaymentMethods(ctx, methods) };
+      const resultV285 = { methods: await savePaymentMethods(ctx, methods) };
+      await saveClientRefResult(ctx, "setManagerPaymentMethodActive", args.clientRef, resultV285);
+      return resultV285;
     },
   }),
 
@@ -17173,12 +18980,20 @@ export const Actions = {
     description:
       "Owner/Manager Payment Methods option: deletes one punching payment method from the list, so it leaves the punching payment screen in every branch. Old bills, Cash Out breakdowns and the Payments report keep the payment name they were punched with. Cash cannot be deleted — the Cash In / Cash Out drawer needs it. Manager only.",
     request: z.object({
+      clientRef: clientRefField,
       token: z.string().max(200),
       name: z.string().trim().min(1).max(30),
     }),
     response: z.object({ methods: z.array(paymentMethodSchema) }),
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
+      // Poora check v285 band: wohi dabaa hua kaam kataar se
+      // dobara aaye (jawab phone tak na pohanchay ho) to
+      // wohi pehla jawab wapas — kaam doosri dafa nahi
+      // hota, purani haalat nayi ko peeche nahi karti,
+      // "not found" par pending nahi atkta.
+      const doneV285 = await storedClientRefResult<{ methods: { name: string; active: boolean }[] }>(ctx, "deleteManagerPaymentMethod", args.clientRef);
+      if (doneV285) return doneV285;
       if (args.name.toLowerCase() === "cash") {
         throw new Error(
           "Cash cannot be deleted — the Cash In / Cash Out drawer needs Cash.",
@@ -17193,7 +19008,9 @@ export const Actions = {
           `“${args.name}” payment method is not on the list. Refresh and try again.`,
         );
       }
-      return { methods: await savePaymentMethods(ctx, next) };
+      const resultV285 = { methods: await savePaymentMethods(ctx, next) };
+      await saveClientRefResult(ctx, "deleteManagerPaymentMethod", args.clientRef, resultV285);
+      return resultV285;
     },
   }),
 
