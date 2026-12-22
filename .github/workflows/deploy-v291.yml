@@ -1,0 +1,44 @@
+name: Deploy v291 unpack
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/deploy-v291.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack v291 to repo root
+        run: |
+          set -euo pipefail
+          if [ ! -f lofty-pos-live-v291.zip ]; then echo "Zip not found, nothing to do"; exit 0; fi
+          rm -rf /tmp/unpack && mkdir -p /tmp/unpack
+          unzip -q lofty-pos-live-v291.zip -d /tmp/unpack
+          SRC=/tmp/unpack
+          if [ ! -f "$SRC/package.json" ]; then
+            INNER=$(find /tmp/unpack -mindepth 1 -maxdepth 1 -type d | head -n 1)
+            if [ -n "$INNER" ] && [ -f "$INNER/package.json" ]; then SRC="$INNER"; fi
+          fi
+          echo "Source dir: $SRC"
+          ls -la "$SRC"
+          for p in README.md drizzle package.json public render.yaml server shim; do
+            if [ ! -e "$SRC/$p" ]; then echo "Missing in zip: $p"; exit 1; fi
+          done
+          rm -rf drizzle public server shim
+          cp -a "$SRC"/. ./
+          rm -f lofty-pos-live-v291.zip .github/workflows/deploy-v291.yml
+          rmdir .github/workflows .github 2>/dev/null || true
+          for p in README.md drizzle package.json public render.yaml server shim; do
+            if [ ! -e "$p" ]; then echo "Missing at root: $p"; exit 1; fi
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Lofty Donuts POS — v291"
+          git push
