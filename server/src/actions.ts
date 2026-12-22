@@ -1303,8 +1303,13 @@ async function loadShiftStatus(
           sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) > ${sinceMs}`,
         ),
       );
-    shiftSalesFils = agg?.sales ?? 0;
-    shiftBills = agg?.n ?? 0;
+    // PostgreSQL sum() numeric lafzon mein deta hai
+    // ("1700"), SQLite number deta hai — jawab ki shakal
+    // jaanch (z.number) lafzon par "Invalid input" de kar
+    // branch login band kar deti thi (v295, user tasveer
+    // 2026-12-22 Zallaq). Number bana kar do, dono par.
+    shiftSalesFils = Number(agg?.sales ?? 0);
+    shiftBills = Number(agg?.n ?? 0);
   }
   return {
     unlocked: afterCashOut,

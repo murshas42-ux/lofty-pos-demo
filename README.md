@@ -1,3 +1,25 @@
+v295 branch login fix (2026-12-22, user tasveer: Zallaq
+Branch Login par laal "Invalid input", demo login sahi
+tha): asal wajah PostgreSQL sum() hai — woh shift ki
+sale ka kul number nahi, lafzon mein deta hai ("1700"),
+aur branch login jawab ki shakal jaanch (shiftSalesFils
+number) us par "Invalid input" de kar login band kar
+deti thi. Cash In ho chuka ho (shift khula) tab hi ye
+hota tha; Owner/Manager login is liye chalta raha.
+Fix sirf yehi: shift sale kul aur bill ginti Number
+bana kar jaati hai (actions.ts + actions-pg.ts dono,
+taake SQLite/PG shakal ek jaisi rahe). Menu 149, drawer,
+demo logins/codes, baaki har setting waisi hi band.
+Service worker v80. Local PostgreSQL (PGlite) par
+aazmaya: Cash In + paid bill ke baad v294 branch login
+422 "Invalid input" (shift.shiftSalesFils), v295 wohi
+login kamyab, shift sale sahi. Live link par builder ne
+kuch nahi dala — package tayyar hai, daalna parent ka
+kaam hai, user ke kehne par hi. Asal iPhone par abhi
+unverified hai. Demo logins/codes screen par hain
+(user ki checking ke liye); manager ko bhejne / asal
+istemal se pehle replace/remove lazmi hai.
+
 v294 data PostgreSQL par (2026-12-22, owner order:
 "PostgreSQL mjy pos ka data base y chia" — muft wala
 tareeqa, kharcha bilkul nahi): package ab data server
