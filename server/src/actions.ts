@@ -393,9 +393,18 @@ async function saveBranches(ctx: Ctx, branches: Branch[]): Promise<void> {
     .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
 }
 
+// Khaali token par "Invalid input" nahi (v292, owner
+// tasveer 2026-12-22: RIF bill atke): mehfooz copy se wapas
+// aayi entry ka token khaali hota hai; shakal jaanch use
+// refuse kar deti thi aur device maujooda login se dobara
+// bhej hi nahi paata tha. Ab khaali token asal login jaanch
+// tak jaata hai, wahan se saaf "login has expired" aata hai
+// aur device maujooda login se khud dobara bhej deta hai.
+// Khaali/galat token par koi kaam save nahi hota — jaanch
+// waisi hi pakki hai.
 const branchAuth = {
   branchCode: z.string().trim().min(1).max(10),
-  token: z.string().trim().min(1).max(200),
+  token: z.string().trim().max(200).default(""),
 };
 
 // Receipt & printer settings, copied from the Lofty website's per-branch
@@ -3097,7 +3106,10 @@ function branchNameOf(code: string, branches?: Branch[]): string {
 }
 
 const managerAuth = {
-  token: z.string().trim().min(1).max(200),
+  // Khaali token waisay hi asal login jaanch tak (v292,
+  // branchAuth wali wajah) — "Invalid input" par kataar
+  // kabhi nahi atkegi.
+  token: z.string().trim().max(200).default(""),
 };
 
 // ---- Daily Inventory (owner rule 2026-12-16) ----
@@ -8077,9 +8089,9 @@ export const Actions = {
         )
         .max(9)
         .default([]),
-      discountPct: z.number().int().min(0).max(100),
+      discountPct: z.number().int().min(0).max(100).default(0),
       paidFils: z.number().int().min(0).max(10000000),
-      note: z.string().max(200),
+      note: z.string().max(200).default(""),
       // Offline device entry id: syncing the same entry twice
       // returns the same bill, never a duplicate.
       clientRef: z.string().trim().max(80).default(""),
@@ -9447,8 +9459,8 @@ export const Actions = {
     request: z.object({
       ...branchAuth,
       orderType: z.string().trim().min(1).max(30),
-      discountPct: z.number().int().min(0).max(100),
-      note: z.string().max(200),
+      discountPct: z.number().int().min(0).max(100).default(0),
+      note: z.string().max(200).default(""),
       clientRef: z.string().trim().max(80).default(""),
       clientCreatedAt: clientCreatedAtField,
       lines: z

@@ -10,3 +10,10 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # Data PostgreSQL par (muft Neon): connection string
+      # Render ke Environment mein haath se bharni hai,
+      # code/package mein kabhi nahi. Ye na ho to data
+      # server ki mitne wali file mein rehta hai (sirf
+      # checking, asal sale ke liye nahi).
+      - key: DATABASE_URL
+        sync: false

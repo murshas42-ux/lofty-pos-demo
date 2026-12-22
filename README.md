@@ -1,3 +1,188 @@
+v294 data PostgreSQL par (2026-12-22, owner order:
+"PostgreSQL mjy pos ka data base y chia" — muft wala
+tareeqa, kharcha bilkul nahi): package ab data server
+ke bahar PostgreSQL database mein rakh sakta hai.
+Render free soye, uthay, restart ho ya naya package
+lage, data PostgreSQL mein waisa hi rehta hai, server
+ki mitne wali file istemal hi nahi hoti. Menu 149,
+v292 Sync fix, drawer gehra rang, demo logins/codes —
+sab waisay hi, sirf data ki jagah badli hai. Purana
+v293 wala Turso tareeqa ab istemal nahi karna; neeche
+us ki purani baat sirf tareekh ke liye hai.
+
+Muft PostgreSQL kahan se mile ga: Neon (neon.tech)
+ka Free plan. Card nahi lagta. Agar kahin card ya
+paisay wala option aaye to wahan ruk jana, woh nahi
+lena. Render ka apna free PostgreSQL mat lena — woh
+kuch din baad khatam ho jata hai, data ja sakta hai.
+Neon par data rehta hai; khaali betha database so
+jata hai lekin jaagne par data waisa hi milta hai,
+pehli darkhwast par chand second lag sakte hain.
+
+User ke haath ka kaam (ye builder nahi kar sakta,
+account aur chabi user ki apni honi chahiye):
+1. neon.tech par muft account banao (card wala option
+   bilkul nahi lena).
+2. Ek naya project banao, naam lofty-pos. Ilaqa
+   Europe / Frankfurt ke qareeb wala chunna agar mile,
+   taake jawab tez aaye. PostgreSQL ka jo version
+   pehle se chuna aaye wohi rehne do.
+3. Project mein Connect wala hissa kholo aur
+   connection string copy karo (postgres:// se shuru
+   hoti hai, pooled wala mile to wohi lena). Is string
+   mein password hai — ye chabi hai. Chat, screenshot
+   ya kisi ko kabhi nahi bhejni.
+4. Pehle purana backup download kar lo (Owner/Manager
+   > backup), phir ye setting lagao: nayi PostgreSQL
+   jagah khaali shuru hoti hai, purani file wali sale
+   khud udhar nahi jaati. Phone par pari pending
+   kataar naye version ke khulne par khud sync ho jati
+   hai; baaki purana data backup restore se wapas aata
+   hai. Sahi waqt chun kar lagana, bheed walay waqt
+   nahi.
+5. Render par lofty-donut-pos service ke Environment
+   mein ek cheez daalo: naam DATABASE_URL, value woh
+   connection string. Save karne par service dobara
+   chalegi. (Package link par daalna alag faisla hai;
+   builder ne live link par kuch nahi dala.)
+6. Lagane ke baad /healthz kholo: data:"persistent"
+   aur database:"postgresql" aana chahiye.
+   data:"temporary-file" aaye to setting lagi hi nahi,
+   sale abhi bhi mitne wali file par hai.
+7. Menu 149 cheezain dikhni chahiyein. Purana data
+   chahiye to backup restore karo. Phir Cash In karke
+   ek test bill banao, kuch dair baad dobara khol kar
+   dekho bill waisa hi hai — ye asal pakki jaanch hai.
+DATABASE_URL galat shakal mein ho to server shuru hi
+nahi hota aur saaf galti likhta hai, taake galat
+setting par sale chup chaap mitne wali file par na
+jaye. DATABASE_URL bilkul na ho to purana checking
+wala tareeqa chalta hai (data file mein, restart par
+mit sakta hai) — asal sale ke liye woh nahi hai.
+Aazmaya: PostgreSQL wali shakal ke saaray table (33),
+bandishain aur bill/Cash walay jumlay bana kar check
+kiye, server nakli jod ke saath chala kar healthz
+data:"persistent" database:"postgresql" dekha, galat
+DATABASE_URL par server saaf galti ke saath ruka.
+Asal Neon account par abhi unverified hai kyunke
+account user ko banana hai — oopar wala test bill
+wala qadam hi asal pakki jaanch hoga. Demo logins/
+codes aur My Account plain codes user ki checking ke
+liye waisay hi hain; manager ko bhejne / asal istemal
+se pehle replace/remove lazmi hai.
+
+v293 data alag pakki jagah (2026-12-22, owner order:
+server so kar uthay to sale gayab na ho, paisay wala
+kuch nahi, kharcha bilkul nahi): package ab data
+server ke bahar Turso ki muft SQLite database mein
+rakh sakta hai — wohi SQLite, menu 149, bill, Cash
+In/Out sab kaam waisay hi. Render free soye, uthay,
+restart ho ya naya package lage, data Turso mein
+waisa hi rehta hai, server ki mitne wali file istemal
+hi nahi hoti. Turso Free $0, card nahi chahiye
+(2026-12-22 ko un ki pricing par dekha: 5 GB jagah,
+mahinay mein 500 million rows read, 10 million rows
+written; had cross ho to database ruk jati hai, paisay
+nahi kat-te kyunke card hi nahi — lekin rukna bhi
+masla hai, is liye backup phir bhi lazmi hai, aur
+bohat zyada bill hon to 5 GB ek din bhar sakti hai).
+
+User ke haath ka kaam (ye builder nahi kar sakta,
+account user ka apna hona chahiye):
+1. turso.tech par muft account banao (card wala
+   option bilkul nahi lena).
+2. Ek database banao, naam lofty-pos, ilaqa Frankfurt
+   ke qareeb wala (Europe) chunna taake jawab tez aaye.
+3. Us database ka URL (libsql:// se shuru) aur auth
+   token banao/copy karo. Token chabi hai — chat,
+   screenshot ya kisi ko kabhi nahi bhejna.
+4. Render par lofty-donut-pos service ke Environment
+   mein do cheezein daalo: TURSO_DATABASE_URL mein
+   woh URL, TURSO_AUTH_TOKEN mein woh token. Save
+   karne par service dobara chalegi.
+5. Pehle purana backup download kar lo (Owner/Manager
+   > backup), phir ye setting lagao: nayi pakki jagah
+   khaali shuru hoti hai, purani file wali sale khud
+   udhar nahi jaati. Phone par pari pending kataar
+   naye version ke khulne par khud sync ho jati hai;
+   baaki purana data backup restore se wapas aata hai.
+   Sahi waqt chun kar lagana, bheed walay waqt nahi.
+6. Lagane ke baad /healthz par data:"persistent"
+   aana chahiye. data:"temporary-file" aaye to setting
+   lagi hi nahi, sale abhi bhi mitne wali file par hai.
+Ek setting ho aur dusri na ho to server shuru hi
+nahi hota aur saaf galti likhta hai, taake aadhi
+setting par sale chup chaap mitne wali file par na
+jaye. Dono na hon to purana checking wala tareeqa
+chalta hai (data file mein, restart par mit sakta
+hai) — asal sale ke liye woh nahi hai.
+Aazmaya: pakki jagah walay rastay se Cash In + bill
+500001 bana, server band karke dobara khola, bill
+waisa hi mila, menu 149/18; bina setting purana
+rasta chala; aadhi setting par server saaf galti ke
+saath ruka. Asal Turso account par abhi unverified
+hai kyunke account user ko banana hai. Live link par
+builder ne kuch nahi dala.
+
+v293 (2026-12-22): User ki tasveer (03:27) — pehli
+screen ke teen lakeeron walay menu (Lofty POS,
+Owner / Manager, Branch Login, Accounts, Store
+Keeper, Install App) mein hara rang beech aur neeche
+halka/safed ho raha tha, Install App parha nahi ja
+raha tha. Wajah: pehli screen par --panel safed hai
+aur drawer ke gradient ka beech wala rang wohi tha.
+Fix sirf yehi: drawer/sidebar (.manager-drawer +
+.manager-sidebar, login menu, Owner/Manager,
+Accounts, Store Keeper sab yehi istemal karte hain)
+ka peeche wala rang ab upar se neeche ek hi gehra
+chuna hua theme rang (--side-mid) hai — koi halka/
+safed fade nahi, har theme mein gehra, saari likhai
+aur nishan, khaas kar Install App, saaf parhe jate
+hain. Options, tarteeb, naam, layout sab waisay hi;
+koi nayi likhai ya option nahi. v292 Sync/sale fix,
+menu 149 cheezain / 18 category, demo logins/codes
+sab waisay hi. Service worker v79. Band wali jaanch
+mein v293 drawer rang ke check band hain (halka rang
+wapas aaye to jaanch fail hoti hai, aazma kar dekha).
+Phone aur computer dono par menu ke saaray option
+khol band karke aazmaye, tasveerein
+lofty-phone-drawer-full-colour-v293.png aur
+lofty-pc-drawer-full-colour-v293.png. Live link par
+builder ne kuch nahi dala — package tayyar hai,
+daalna parent ka kaam hai. Asal iPhone par abhi
+unverified hai. Demo logins/codes aur My Account
+plain codes user ki checking ke liye waisay hi hain;
+manager ko bhejne / asal istemal se pehle
+replace/remove lazmi hai.
+
+v292 (2026-12-22): User ki tasveerein — v291 khulne ke
+baad bhi RIF ke bill (21 Dec 07:52/07:53) "Server
+refused: Invalid input" aur phir "Waiting" mein atke
+thay, Sync dabane par bhi nahi gaye. Asal wajah mili:
+mehfooz copy (journal) se wapas aayi entry ka token
+khaali hota hai (copy mein token rakha hi nahi jata),
+server ki shakal jaanch khaali token par "Invalid
+input" keh deti thi, login wali galti aati hi nahi
+thi, is liye maujooda login se dobara bhejne wala
+rasta chalta hi nahi tha. Fix: khaali token pehli
+koshish mein maujooda login se bhar jata hai (koi
+login na ho to entry Waiting rehti hai, failed nahi),
+"Invalid input" par baaki login bhi ek ek karke
+jaate hain, purani entry ki shakal (float fils, lamba
+naam/note, ghayab note/discount) theek ho kar jaati
+hai, pehchan (clientRef) waisi hi — bill do baar save
+kabhi nahi, sale ek hi dafa wapas. Server par khaali
+token ab saaf "login has expired" deta hai, "Invalid
+input" nahi; khaali/galat token par koi kaam save
+nahi hota. Service worker v78. Menu 149, baaki sab
+waisa hi. Live link par builder ne kuch nahi dala —
+package tayyar hai, daalna parent ka kaam hai. Phone
+par atki kataar naye version ke khulne par khud saaf
+honi chahiye; asal iPhone par abhi unverified hai.
+Demo logins/codes aur My Account plain codes user ki
+checking ke liye waisay hi hain; manager ko bhejne /
+asal istemal se pehle replace/remove lazmi hai.
+
 v291 (2026-12-22): User ne kaha "Haan, ab link par daal
 do" — ye package link par daalne ke liye tayyar hai.
 Is mein v290 wala kaam aur Sync atka / sale gayab wala
