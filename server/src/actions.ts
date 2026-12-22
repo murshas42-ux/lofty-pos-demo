@@ -1417,13 +1417,18 @@ async function shiftWasOpenAt(
 // entry was really queued offline, so before it can save
 // without manager pre-approval the stamp must at least be
 // plausible — a real date, not in the future, not older
-// than 72 hours, and inside an open shift for this branch
-// (Cash In before it, no Cash Out between). An implausible
-// stamp falls back to the normal manager-code path. A valid
-// branch session can still forge a fresh plausible stamp;
-// that residual risk is covered by the mandatory branch
-// reason, manager review record, bell notification and
-// security audit event on every offline short/over save.
+// than the device queue / journal retention (31 days, sale
+// gayab + Sync atka fix 2026-12-22: pehle had 72 ghante thi,
+// is liye teen din se purana dabaa hua Cash Out hamesha
+// manager code par refuse hota tha aur pending atka rehta
+// tha, jabke device copy 31 din tak mehfooz rehti hai), and
+// inside an open shift for this branch (Cash In before it,
+// no Cash Out between). An implausible stamp falls back to
+// the normal manager-code path. A valid branch session can
+// still forge a fresh plausible stamp; that residual risk
+// is covered by the mandatory branch reason, manager review
+// record, bell notification and security audit event on
+// every offline short/over save.
 async function plausibleOfflineCashOutStamp(
   ctx: Ctx,
   branch: Branch,
@@ -1434,7 +1439,7 @@ async function plausibleOfflineCashOutStamp(
   if (Number.isNaN(at.getTime())) return false;
   const now = Date.now();
   if (at.getTime() > now + 2 * 60 * 1000) return false;
-  if (at.getTime() < now - 72 * 60 * 60 * 1000) return false;
+  if (at.getTime() < now - 31 * 24 * 60 * 60 * 1000) return false;
   return shiftWasOpenAt(ctx, branch, at);
 }
 
@@ -10042,7 +10047,22 @@ export const Actions = {
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
-      const branch = await requireBranch(ctx, args.branchCode, args.token);
+      // Device queue / mehfooz copy wala settle Manager
+      // login se bhi sync hota hai, baaki paisay walay
+      // kaam ki tarah (sale gayab + Sync atka fix
+      // 2026-12-22): pehle sirf branch login chalta tha,
+      // branch Logout ho aur manager andar ho to ye
+      // entry pending atki rehti thi. Seedha online
+      // settle waisa hi branch login maangta hai —
+      // mohar (clientCreatedAt + pehchan) ke baghair
+      // manager token yahan nahi chalta.
+      const branch = await requireBranchForCashReplay(
+        ctx,
+        args.branchCode,
+        args.token,
+        args.clientCreatedAt,
+        args.clientRef || args.billClientRef,
+      );
       const doneV283 = await storedClientRefResult<{ ok: boolean }>(ctx, "settleBill", args.clientRef);
       if (doneV283) return doneV283;
       await requireCashInForEntry(ctx, branch, args.clientCreatedAt);

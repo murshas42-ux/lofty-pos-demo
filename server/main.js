@@ -1,36 +1,4 @@
-var __create = Object.create;
-var __getProtoOf = Object.getPrototypeOf;
 var __defProp = Object.defineProperty;
-var __getOwnPropNames = Object.getOwnPropertyNames;
-var __hasOwnProp = Object.prototype.hasOwnProperty;
-function __accessProp(key) {
-  return this[key];
-}
-var __toESMCache_node;
-var __toESMCache_esm;
-var __toESM = (mod, isNodeMode, target) => {
-  var canCache = mod != null && typeof mod === "object";
-  if (canCache) {
-    var cache = isNodeMode ? __toESMCache_node ??= new WeakMap : __toESMCache_esm ??= new WeakMap;
-    var cached = cache.get(mod);
-    if (cached)
-      return cached;
-  }
-  target = mod != null ? __create(__getProtoOf(mod)) : {};
-  const to = isNodeMode || !mod || !mod.__esModule || !__hasOwnProp.call(mod, "default") ? __defProp(target, "default", { value: mod, enumerable: true }) : target;
-  if (mod && typeof mod === "object" || typeof mod === "function") {
-    for (let key of __getOwnPropNames(mod))
-      if (!__hasOwnProp.call(to, key))
-        __defProp(to, key, {
-          get: __accessProp.bind(mod, key),
-          enumerable: true
-        });
-  }
-  if (canCache)
-    cache.set(mod, to);
-  return to;
-};
-var __commonJS = (cb, mod) => () => (mod || cb((mod = { exports: {} }).exports, mod), mod.exports);
 var __returnValue = (v) => v;
 function __exportSetter(name, newValue) {
   this[name] = __returnValue.bind(null, newValue);
@@ -44,5320 +12,6 @@ var __export = (target, all) => {
       set: __exportSetter.bind(all, name)
     });
 };
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/entity.cjs
-var require_entity = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var entity_exports = {};
-  __export(entity_exports, {
-    entityKind: () => entityKind,
-    hasOwnEntityKind: () => hasOwnEntityKind,
-    is: () => is
-  });
-  module.exports = __toCommonJS(entity_exports);
-  var entityKind = Symbol.for("drizzle:entityKind");
-  var hasOwnEntityKind = Symbol.for("drizzle:hasOwnEntityKind");
-  function is(value, type) {
-    if (!value || typeof value !== "object") {
-      return false;
-    }
-    if (value instanceof type) {
-      return true;
-    }
-    if (!Object.prototype.hasOwnProperty.call(type, entityKind)) {
-      throw new Error(`Class "${type.name ?? "<unknown>"}" doesn't look like a Drizzle entity. If this is incorrect and the class is provided by Drizzle, please report this as a bug.`);
-    }
-    let cls = Object.getPrototypeOf(value).constructor;
-    if (cls) {
-      while (cls) {
-        if (entityKind in cls && cls[entityKind] === type[entityKind]) {
-          return true;
-        }
-        cls = Object.getPrototypeOf(cls);
-      }
-    }
-    return false;
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/column.cjs
-var require_column = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var column_exports = {};
-  __export(column_exports, {
-    Column: () => Column
-  });
-  module.exports = __toCommonJS(column_exports);
-  var import_entity = require_entity();
-
-  class Column {
-    constructor(table, config) {
-      this.table = table;
-      this.config = config;
-      this.name = config.name;
-      this.keyAsName = config.keyAsName;
-      this.notNull = config.notNull;
-      this.default = config.default;
-      this.defaultFn = config.defaultFn;
-      this.onUpdateFn = config.onUpdateFn;
-      this.hasDefault = config.hasDefault;
-      this.primary = config.primaryKey;
-      this.isUnique = config.isUnique;
-      this.uniqueName = config.uniqueName;
-      this.uniqueType = config.uniqueType;
-      this.dataType = config.dataType;
-      this.columnType = config.columnType;
-      this.generated = config.generated;
-      this.generatedIdentity = config.generatedIdentity;
-    }
-    static [import_entity.entityKind] = "Column";
-    name;
-    keyAsName;
-    primary;
-    notNull;
-    default;
-    defaultFn;
-    onUpdateFn;
-    hasDefault;
-    isUnique;
-    uniqueName;
-    uniqueType;
-    dataType;
-    columnType;
-    enumValues = undefined;
-    generated = undefined;
-    generatedIdentity = undefined;
-    config;
-    mapFromDriverValue(value) {
-      return value;
-    }
-    mapToDriverValue(value) {
-      return value;
-    }
-    shouldDisableInsert() {
-      return this.config.generated !== undefined && this.config.generated.type !== "byDefault";
-    }
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/column-builder.cjs
-var require_column_builder = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var column_builder_exports = {};
-  __export(column_builder_exports, {
-    ColumnBuilder: () => ColumnBuilder
-  });
-  module.exports = __toCommonJS(column_builder_exports);
-  var import_entity = require_entity();
-
-  class ColumnBuilder {
-    static [import_entity.entityKind] = "ColumnBuilder";
-    config;
-    constructor(name, dataType, columnType) {
-      this.config = {
-        name,
-        keyAsName: name === "",
-        notNull: false,
-        default: undefined,
-        hasDefault: false,
-        primaryKey: false,
-        isUnique: false,
-        uniqueName: undefined,
-        uniqueType: undefined,
-        dataType,
-        columnType,
-        generated: undefined
-      };
-    }
-    $type() {
-      return this;
-    }
-    notNull() {
-      this.config.notNull = true;
-      return this;
-    }
-    default(value) {
-      this.config.default = value;
-      this.config.hasDefault = true;
-      return this;
-    }
-    $defaultFn(fn) {
-      this.config.defaultFn = fn;
-      this.config.hasDefault = true;
-      return this;
-    }
-    $default = this.$defaultFn;
-    $onUpdateFn(fn) {
-      this.config.onUpdateFn = fn;
-      this.config.hasDefault = true;
-      return this;
-    }
-    $onUpdate = this.$onUpdateFn;
-    primaryKey() {
-      this.config.primaryKey = true;
-      this.config.notNull = true;
-      return this;
-    }
-    setName(name) {
-      if (this.config.name !== "")
-        return;
-      this.config.name = name;
-    }
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/table.utils.cjs
-var require_table_utils = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var table_utils_exports = {};
-  __export(table_utils_exports, {
-    TableName: () => TableName
-  });
-  module.exports = __toCommonJS(table_utils_exports);
-  var TableName = Symbol.for("drizzle:Name");
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/foreign-keys.cjs
-var require_foreign_keys = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var foreign_keys_exports = {};
-  __export(foreign_keys_exports, {
-    ForeignKey: () => ForeignKey,
-    ForeignKeyBuilder: () => ForeignKeyBuilder,
-    foreignKey: () => foreignKey
-  });
-  module.exports = __toCommonJS(foreign_keys_exports);
-  var import_entity = require_entity();
-  var import_table_utils = require_table_utils();
-
-  class ForeignKeyBuilder {
-    static [import_entity.entityKind] = "PgForeignKeyBuilder";
-    reference;
-    _onUpdate = "no action";
-    _onDelete = "no action";
-    constructor(config, actions) {
-      this.reference = () => {
-        const { name, columns, foreignColumns } = config();
-        return { name, columns, foreignTable: foreignColumns[0].table, foreignColumns };
-      };
-      if (actions) {
-        this._onUpdate = actions.onUpdate;
-        this._onDelete = actions.onDelete;
-      }
-    }
-    onUpdate(action) {
-      this._onUpdate = action === undefined ? "no action" : action;
-      return this;
-    }
-    onDelete(action) {
-      this._onDelete = action === undefined ? "no action" : action;
-      return this;
-    }
-    build(table) {
-      return new ForeignKey(table, this);
-    }
-  }
-
-  class ForeignKey {
-    constructor(table, builder) {
-      this.table = table;
-      this.reference = builder.reference;
-      this.onUpdate = builder._onUpdate;
-      this.onDelete = builder._onDelete;
-    }
-    static [import_entity.entityKind] = "PgForeignKey";
-    reference;
-    onUpdate;
-    onDelete;
-    getName() {
-      const { name, columns, foreignColumns } = this.reference();
-      const columnNames = columns.map((column) => column.name);
-      const foreignColumnNames = foreignColumns.map((column) => column.name);
-      const chunks = [
-        this.table[import_table_utils.TableName],
-        ...columnNames,
-        foreignColumns[0].table[import_table_utils.TableName],
-        ...foreignColumnNames
-      ];
-      return name ?? `${chunks.join("_")}_fk`;
-    }
-  }
-  function foreignKey(config) {
-    function mappedConfig() {
-      const { name, columns, foreignColumns } = config;
-      return {
-        name,
-        columns,
-        foreignColumns
-      };
-    }
-    return new ForeignKeyBuilder(mappedConfig);
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/tracing-utils.cjs
-var require_tracing_utils = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var tracing_utils_exports = {};
-  __export(tracing_utils_exports, {
-    iife: () => iife
-  });
-  module.exports = __toCommonJS(tracing_utils_exports);
-  function iife(fn, ...args) {
-    return fn(...args);
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/unique-constraint.cjs
-var require_unique_constraint = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var unique_constraint_exports = {};
-  __export(unique_constraint_exports, {
-    UniqueConstraint: () => UniqueConstraint,
-    UniqueConstraintBuilder: () => UniqueConstraintBuilder,
-    UniqueOnConstraintBuilder: () => UniqueOnConstraintBuilder,
-    unique: () => unique,
-    uniqueKeyName: () => uniqueKeyName
-  });
-  module.exports = __toCommonJS(unique_constraint_exports);
-  var import_entity = require_entity();
-  var import_table_utils = require_table_utils();
-  function unique(name) {
-    return new UniqueOnConstraintBuilder(name);
-  }
-  function uniqueKeyName(table, columns) {
-    return `${table[import_table_utils.TableName]}_${columns.join("_")}_unique`;
-  }
-
-  class UniqueConstraintBuilder {
-    constructor(columns, name) {
-      this.name = name;
-      this.columns = columns;
-    }
-    static [import_entity.entityKind] = "PgUniqueConstraintBuilder";
-    columns;
-    nullsNotDistinctConfig = false;
-    nullsNotDistinct() {
-      this.nullsNotDistinctConfig = true;
-      return this;
-    }
-    build(table) {
-      return new UniqueConstraint(table, this.columns, this.nullsNotDistinctConfig, this.name);
-    }
-  }
-
-  class UniqueOnConstraintBuilder {
-    static [import_entity.entityKind] = "PgUniqueOnConstraintBuilder";
-    name;
-    constructor(name) {
-      this.name = name;
-    }
-    on(...columns) {
-      return new UniqueConstraintBuilder(columns, this.name);
-    }
-  }
-
-  class UniqueConstraint {
-    constructor(table, columns, nullsNotDistinct, name) {
-      this.table = table;
-      this.columns = columns;
-      this.name = name ?? uniqueKeyName(this.table, this.columns.map((column) => column.name));
-      this.nullsNotDistinct = nullsNotDistinct;
-    }
-    static [import_entity.entityKind] = "PgUniqueConstraint";
-    columns;
-    name;
-    nullsNotDistinct = false;
-    getName() {
-      return this.name;
-    }
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/utils/array.cjs
-var require_array = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var array_exports = {};
-  __export(array_exports, {
-    makePgArray: () => makePgArray,
-    parsePgArray: () => parsePgArray,
-    parsePgNestedArray: () => parsePgNestedArray
-  });
-  module.exports = __toCommonJS(array_exports);
-  function parsePgArrayValue(arrayString, startFrom, inQuotes) {
-    for (let i = startFrom;i < arrayString.length; i++) {
-      const char = arrayString[i];
-      if (char === "\\") {
-        i++;
-        continue;
-      }
-      if (char === '"') {
-        return [arrayString.slice(startFrom, i).replace(/\\/g, ""), i + 1];
-      }
-      if (inQuotes) {
-        continue;
-      }
-      if (char === "," || char === "}") {
-        return [arrayString.slice(startFrom, i).replace(/\\/g, ""), i];
-      }
-    }
-    return [arrayString.slice(startFrom).replace(/\\/g, ""), arrayString.length];
-  }
-  function parsePgNestedArray(arrayString, startFrom = 0) {
-    const result = [];
-    let i = startFrom;
-    let lastCharIsComma = false;
-    while (i < arrayString.length) {
-      const char = arrayString[i];
-      if (char === ",") {
-        if (lastCharIsComma || i === startFrom) {
-          result.push("");
-        }
-        lastCharIsComma = true;
-        i++;
-        continue;
-      }
-      lastCharIsComma = false;
-      if (char === "\\") {
-        i += 2;
-        continue;
-      }
-      if (char === '"') {
-        const [value2, startFrom2] = parsePgArrayValue(arrayString, i + 1, true);
-        result.push(value2);
-        i = startFrom2;
-        continue;
-      }
-      if (char === "}") {
-        return [result, i + 1];
-      }
-      if (char === "{") {
-        const [value2, startFrom2] = parsePgNestedArray(arrayString, i + 1);
-        result.push(value2);
-        i = startFrom2;
-        continue;
-      }
-      const [value, newStartFrom] = parsePgArrayValue(arrayString, i, false);
-      result.push(value);
-      i = newStartFrom;
-    }
-    return [result, i];
-  }
-  function parsePgArray(arrayString) {
-    const [result] = parsePgNestedArray(arrayString, 1);
-    return result;
-  }
-  function makePgArray(array) {
-    return `{${array.map((item) => {
-      if (Array.isArray(item)) {
-        return makePgArray(item);
-      }
-      if (typeof item === "string") {
-        return `"${item.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`;
-      }
-      return `${item}`;
-    }).join(",")}}`;
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/common.cjs
-var require_common = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var common_exports = {};
-  __export(common_exports, {
-    ExtraConfigColumn: () => ExtraConfigColumn,
-    IndexedColumn: () => IndexedColumn,
-    PgArray: () => PgArray,
-    PgArrayBuilder: () => PgArrayBuilder,
-    PgColumn: () => PgColumn,
-    PgColumnBuilder: () => PgColumnBuilder
-  });
-  module.exports = __toCommonJS(common_exports);
-  var import_column_builder = require_column_builder();
-  var import_column = require_column();
-  var import_entity = require_entity();
-  var import_foreign_keys = require_foreign_keys();
-  var import_tracing_utils = require_tracing_utils();
-  var import_unique_constraint = require_unique_constraint();
-  var import_array = require_array();
-
-  class PgColumnBuilder extends import_column_builder.ColumnBuilder {
-    foreignKeyConfigs = [];
-    static [import_entity.entityKind] = "PgColumnBuilder";
-    array(size) {
-      return new PgArrayBuilder(this.config.name, this, size);
-    }
-    references(ref, actions = {}) {
-      this.foreignKeyConfigs.push({ ref, actions });
-      return this;
-    }
-    unique(name, config) {
-      this.config.isUnique = true;
-      this.config.uniqueName = name;
-      this.config.uniqueType = config?.nulls;
-      return this;
-    }
-    generatedAlwaysAs(as) {
-      this.config.generated = {
-        as,
-        type: "always",
-        mode: "stored"
-      };
-      return this;
-    }
-    buildForeignKeys(column, table) {
-      return this.foreignKeyConfigs.map(({ ref, actions }) => {
-        return (0, import_tracing_utils.iife)((ref2, actions2) => {
-          const builder = new import_foreign_keys.ForeignKeyBuilder(() => {
-            const foreignColumn = ref2();
-            return { columns: [column], foreignColumns: [foreignColumn] };
-          });
-          if (actions2.onUpdate) {
-            builder.onUpdate(actions2.onUpdate);
-          }
-          if (actions2.onDelete) {
-            builder.onDelete(actions2.onDelete);
-          }
-          return builder.build(table);
-        }, ref, actions);
-      });
-    }
-    buildExtraConfigColumn(table) {
-      return new ExtraConfigColumn(table, this.config);
-    }
-  }
-
-  class PgColumn extends import_column.Column {
-    constructor(table, config) {
-      if (!config.uniqueName) {
-        config.uniqueName = (0, import_unique_constraint.uniqueKeyName)(table, [config.name]);
-      }
-      super(table, config);
-      this.table = table;
-    }
-    static [import_entity.entityKind] = "PgColumn";
-  }
-
-  class ExtraConfigColumn extends PgColumn {
-    static [import_entity.entityKind] = "ExtraConfigColumn";
-    getSQLType() {
-      return this.getSQLType();
-    }
-    indexConfig = {
-      order: this.config.order ?? "asc",
-      nulls: this.config.nulls ?? "last",
-      opClass: this.config.opClass
-    };
-    defaultConfig = {
-      order: "asc",
-      nulls: "last",
-      opClass: undefined
-    };
-    asc() {
-      this.indexConfig.order = "asc";
-      return this;
-    }
-    desc() {
-      this.indexConfig.order = "desc";
-      return this;
-    }
-    nullsFirst() {
-      this.indexConfig.nulls = "first";
-      return this;
-    }
-    nullsLast() {
-      this.indexConfig.nulls = "last";
-      return this;
-    }
-    op(opClass) {
-      this.indexConfig.opClass = opClass;
-      return this;
-    }
-  }
-
-  class IndexedColumn {
-    static [import_entity.entityKind] = "IndexedColumn";
-    constructor(name, keyAsName, type, indexConfig) {
-      this.name = name;
-      this.keyAsName = keyAsName;
-      this.type = type;
-      this.indexConfig = indexConfig;
-    }
-    name;
-    keyAsName;
-    type;
-    indexConfig;
-  }
-
-  class PgArrayBuilder extends PgColumnBuilder {
-    static [import_entity.entityKind] = "PgArrayBuilder";
-    constructor(name, baseBuilder, size) {
-      super(name, "array", "PgArray");
-      this.config.baseBuilder = baseBuilder;
-      this.config.size = size;
-    }
-    build(table) {
-      const baseColumn = this.config.baseBuilder.build(table);
-      return new PgArray(table, this.config, baseColumn);
-    }
-  }
-
-  class PgArray extends PgColumn {
-    constructor(table, config, baseColumn, range) {
-      super(table, config);
-      this.baseColumn = baseColumn;
-      this.range = range;
-      this.size = config.size;
-    }
-    size;
-    static [import_entity.entityKind] = "PgArray";
-    getSQLType() {
-      return `${this.baseColumn.getSQLType()}[${typeof this.size === "number" ? this.size : ""}]`;
-    }
-    mapFromDriverValue(value) {
-      if (typeof value === "string") {
-        value = (0, import_array.parsePgArray)(value);
-      }
-      return value.map((v) => this.baseColumn.mapFromDriverValue(v));
-    }
-    mapToDriverValue(value, isNestedArray = false) {
-      const a = value.map((v) => v === null ? null : (0, import_entity.is)(this.baseColumn, PgArray) ? this.baseColumn.mapToDriverValue(v, true) : this.baseColumn.mapToDriverValue(v));
-      if (isNestedArray)
-        return a;
-      return (0, import_array.makePgArray)(a);
-    }
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/enum.cjs
-var require_enum = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var enum_exports = {};
-  __export(enum_exports, {
-    PgEnumColumn: () => PgEnumColumn,
-    PgEnumColumnBuilder: () => PgEnumColumnBuilder,
-    PgEnumObjectColumn: () => PgEnumObjectColumn,
-    PgEnumObjectColumnBuilder: () => PgEnumObjectColumnBuilder,
-    isPgEnum: () => isPgEnum,
-    pgEnum: () => pgEnum,
-    pgEnumObjectWithSchema: () => pgEnumObjectWithSchema,
-    pgEnumWithSchema: () => pgEnumWithSchema
-  });
-  module.exports = __toCommonJS(enum_exports);
-  var import_entity = require_entity();
-  var import_common = require_common();
-
-  class PgEnumObjectColumnBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgEnumObjectColumnBuilder";
-    constructor(name, enumInstance) {
-      super(name, "string", "PgEnumObjectColumn");
-      this.config.enum = enumInstance;
-    }
-    build(table) {
-      return new PgEnumObjectColumn(table, this.config);
-    }
-  }
-
-  class PgEnumObjectColumn extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgEnumObjectColumn";
-    enum;
-    enumValues = this.config.enum.enumValues;
-    constructor(table, config) {
-      super(table, config);
-      this.enum = config.enum;
-    }
-    getSQLType() {
-      return this.enum.enumName;
-    }
-  }
-  var isPgEnumSym = Symbol.for("drizzle:isPgEnum");
-  function isPgEnum(obj) {
-    return !!obj && typeof obj === "function" && isPgEnumSym in obj && obj[isPgEnumSym] === true;
-  }
-
-  class PgEnumColumnBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgEnumColumnBuilder";
-    constructor(name, enumInstance) {
-      super(name, "string", "PgEnumColumn");
-      this.config.enum = enumInstance;
-    }
-    build(table) {
-      return new PgEnumColumn(table, this.config);
-    }
-  }
-
-  class PgEnumColumn extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgEnumColumn";
-    enum = this.config.enum;
-    enumValues = this.config.enum.enumValues;
-    constructor(table, config) {
-      super(table, config);
-      this.enum = config.enum;
-    }
-    getSQLType() {
-      return this.enum.enumName;
-    }
-  }
-  function pgEnum(enumName, input) {
-    return Array.isArray(input) ? pgEnumWithSchema(enumName, [...input], undefined) : pgEnumObjectWithSchema(enumName, input, undefined);
-  }
-  function pgEnumWithSchema(enumName, values, schema) {
-    const enumInstance = Object.assign((name) => new PgEnumColumnBuilder(name ?? "", enumInstance), {
-      enumName,
-      enumValues: values,
-      schema,
-      [isPgEnumSym]: true
-    });
-    return enumInstance;
-  }
-  function pgEnumObjectWithSchema(enumName, values, schema) {
-    const enumInstance = Object.assign((name) => new PgEnumObjectColumnBuilder(name ?? "", enumInstance), {
-      enumName,
-      enumValues: Object.values(values),
-      schema,
-      [isPgEnumSym]: true
-    });
-    return enumInstance;
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/subquery.cjs
-var require_subquery = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var subquery_exports = {};
-  __export(subquery_exports, {
-    Subquery: () => Subquery,
-    WithSubquery: () => WithSubquery
-  });
-  module.exports = __toCommonJS(subquery_exports);
-  var import_entity = require_entity();
-
-  class Subquery {
-    static [import_entity.entityKind] = "Subquery";
-    constructor(sql, fields, alias, isWith = false, usedTables = []) {
-      this._ = {
-        brand: "Subquery",
-        sql,
-        selectedFields: fields,
-        alias,
-        isWith,
-        usedTables
-      };
-    }
-  }
-
-  class WithSubquery extends Subquery {
-    static [import_entity.entityKind] = "WithSubquery";
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/version.cjs
-var require_version = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var version_exports = {};
-  __export(version_exports, {
-    compatibilityVersion: () => compatibilityVersion,
-    npmVersion: () => version
-  });
-  module.exports = __toCommonJS(version_exports);
-  var version = "0.45.2";
-  var compatibilityVersion = 10;
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/tracing.cjs
-var require_tracing = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var tracing_exports = {};
-  __export(tracing_exports, {
-    tracer: () => tracer
-  });
-  module.exports = __toCommonJS(tracing_exports);
-  var import_tracing_utils = require_tracing_utils();
-  var import_version = require_version();
-  var otel;
-  var rawTracer;
-  var tracer = {
-    startActiveSpan(name, fn) {
-      if (!otel) {
-        return fn();
-      }
-      if (!rawTracer) {
-        rawTracer = otel.trace.getTracer("drizzle-orm", import_version.npmVersion);
-      }
-      return (0, import_tracing_utils.iife)((otel2, rawTracer2) => rawTracer2.startActiveSpan(name, (span) => {
-        try {
-          return fn(span);
-        } catch (e) {
-          span.setStatus({
-            code: otel2.SpanStatusCode.ERROR,
-            message: e instanceof Error ? e.message : "Unknown error"
-          });
-          throw e;
-        } finally {
-          span.end();
-        }
-      }), otel, rawTracer);
-    }
-  };
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/view-common.cjs
-var require_view_common = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var view_common_exports = {};
-  __export(view_common_exports, {
-    ViewBaseConfig: () => ViewBaseConfig
-  });
-  module.exports = __toCommonJS(view_common_exports);
-  var ViewBaseConfig = Symbol.for("drizzle:ViewBaseConfig");
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/table.cjs
-var require_table = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var table_exports = {};
-  __export(table_exports, {
-    BaseName: () => BaseName,
-    Columns: () => Columns,
-    ExtraConfigBuilder: () => ExtraConfigBuilder,
-    ExtraConfigColumns: () => ExtraConfigColumns,
-    IsAlias: () => IsAlias,
-    OriginalName: () => OriginalName,
-    Schema: () => Schema,
-    Table: () => Table,
-    getTableName: () => getTableName,
-    getTableUniqueName: () => getTableUniqueName,
-    isTable: () => isTable
-  });
-  module.exports = __toCommonJS(table_exports);
-  var import_entity = require_entity();
-  var import_table_utils = require_table_utils();
-  var Schema = Symbol.for("drizzle:Schema");
-  var Columns = Symbol.for("drizzle:Columns");
-  var ExtraConfigColumns = Symbol.for("drizzle:ExtraConfigColumns");
-  var OriginalName = Symbol.for("drizzle:OriginalName");
-  var BaseName = Symbol.for("drizzle:BaseName");
-  var IsAlias = Symbol.for("drizzle:IsAlias");
-  var ExtraConfigBuilder = Symbol.for("drizzle:ExtraConfigBuilder");
-  var IsDrizzleTable = Symbol.for("drizzle:IsDrizzleTable");
-
-  class Table {
-    static [import_entity.entityKind] = "Table";
-    static Symbol = {
-      Name: import_table_utils.TableName,
-      Schema,
-      OriginalName,
-      Columns,
-      ExtraConfigColumns,
-      BaseName,
-      IsAlias,
-      ExtraConfigBuilder
-    };
-    [import_table_utils.TableName];
-    [OriginalName];
-    [Schema];
-    [Columns];
-    [ExtraConfigColumns];
-    [BaseName];
-    [IsAlias] = false;
-    [IsDrizzleTable] = true;
-    [ExtraConfigBuilder] = undefined;
-    constructor(name, schema, baseName) {
-      this[import_table_utils.TableName] = this[OriginalName] = name;
-      this[Schema] = schema;
-      this[BaseName] = baseName;
-    }
-  }
-  function isTable(table) {
-    return typeof table === "object" && table !== null && IsDrizzleTable in table;
-  }
-  function getTableName(table) {
-    return table[import_table_utils.TableName];
-  }
-  function getTableUniqueName(table) {
-    return `${table[Schema] ?? "public"}.${table[import_table_utils.TableName]}`;
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sql/sql.cjs
-var require_sql = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name2 in all)
-      __defProp(target, name2, { get: all[name2], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var sql_exports = {};
-  __export(sql_exports, {
-    FakePrimitiveParam: () => FakePrimitiveParam,
-    Name: () => Name,
-    Param: () => Param,
-    Placeholder: () => Placeholder,
-    SQL: () => SQL,
-    StringChunk: () => StringChunk,
-    View: () => View,
-    fillPlaceholders: () => fillPlaceholders,
-    getViewName: () => getViewName,
-    isDriverValueEncoder: () => isDriverValueEncoder,
-    isSQLWrapper: () => isSQLWrapper,
-    isView: () => isView,
-    name: () => name,
-    noopDecoder: () => noopDecoder,
-    noopEncoder: () => noopEncoder,
-    noopMapper: () => noopMapper,
-    param: () => param,
-    placeholder: () => placeholder,
-    sql: () => sql
-  });
-  module.exports = __toCommonJS(sql_exports);
-  var import_entity = require_entity();
-  var import_enum = require_enum();
-  var import_subquery = require_subquery();
-  var import_tracing = require_tracing();
-  var import_view_common = require_view_common();
-  var import_column = require_column();
-  var import_table = require_table();
-
-  class FakePrimitiveParam {
-    static [import_entity.entityKind] = "FakePrimitiveParam";
-  }
-  function isSQLWrapper(value) {
-    return value !== null && value !== undefined && typeof value.getSQL === "function";
-  }
-  function mergeQueries(queries) {
-    const result = { sql: "", params: [] };
-    for (const query of queries) {
-      result.sql += query.sql;
-      result.params.push(...query.params);
-      if (query.typings?.length) {
-        if (!result.typings) {
-          result.typings = [];
-        }
-        result.typings.push(...query.typings);
-      }
-    }
-    return result;
-  }
-
-  class StringChunk {
-    static [import_entity.entityKind] = "StringChunk";
-    value;
-    constructor(value) {
-      this.value = Array.isArray(value) ? value : [value];
-    }
-    getSQL() {
-      return new SQL([this]);
-    }
-  }
-
-  class SQL {
-    constructor(queryChunks) {
-      this.queryChunks = queryChunks;
-      for (const chunk of queryChunks) {
-        if ((0, import_entity.is)(chunk, import_table.Table)) {
-          const schemaName = chunk[import_table.Table.Symbol.Schema];
-          this.usedTables.push(schemaName === undefined ? chunk[import_table.Table.Symbol.Name] : schemaName + "." + chunk[import_table.Table.Symbol.Name]);
-        }
-      }
-    }
-    static [import_entity.entityKind] = "SQL";
-    decoder = noopDecoder;
-    shouldInlineParams = false;
-    usedTables = [];
-    append(query) {
-      this.queryChunks.push(...query.queryChunks);
-      return this;
-    }
-    toQuery(config) {
-      return import_tracing.tracer.startActiveSpan("drizzle.buildSQL", (span) => {
-        const query = this.buildQueryFromSourceParams(this.queryChunks, config);
-        span?.setAttributes({
-          "drizzle.query.text": query.sql,
-          "drizzle.query.params": JSON.stringify(query.params)
-        });
-        return query;
-      });
-    }
-    buildQueryFromSourceParams(chunks, _config) {
-      const config = Object.assign({}, _config, {
-        inlineParams: _config.inlineParams || this.shouldInlineParams,
-        paramStartIndex: _config.paramStartIndex || { value: 0 }
-      });
-      const {
-        casing,
-        escapeName,
-        escapeParam,
-        prepareTyping,
-        inlineParams,
-        paramStartIndex
-      } = config;
-      return mergeQueries(chunks.map((chunk) => {
-        if ((0, import_entity.is)(chunk, StringChunk)) {
-          return { sql: chunk.value.join(""), params: [] };
-        }
-        if ((0, import_entity.is)(chunk, Name)) {
-          return { sql: escapeName(chunk.value), params: [] };
-        }
-        if (chunk === undefined) {
-          return { sql: "", params: [] };
-        }
-        if (Array.isArray(chunk)) {
-          const result = [new StringChunk("(")];
-          for (const [i, p] of chunk.entries()) {
-            result.push(p);
-            if (i < chunk.length - 1) {
-              result.push(new StringChunk(", "));
-            }
-          }
-          result.push(new StringChunk(")"));
-          return this.buildQueryFromSourceParams(result, config);
-        }
-        if ((0, import_entity.is)(chunk, SQL)) {
-          return this.buildQueryFromSourceParams(chunk.queryChunks, {
-            ...config,
-            inlineParams: inlineParams || chunk.shouldInlineParams
-          });
-        }
-        if ((0, import_entity.is)(chunk, import_table.Table)) {
-          const schemaName = chunk[import_table.Table.Symbol.Schema];
-          const tableName = chunk[import_table.Table.Symbol.Name];
-          return {
-            sql: schemaName === undefined || chunk[import_table.IsAlias] ? escapeName(tableName) : escapeName(schemaName) + "." + escapeName(tableName),
-            params: []
-          };
-        }
-        if ((0, import_entity.is)(chunk, import_column.Column)) {
-          const columnName = casing.getColumnCasing(chunk);
-          if (_config.invokeSource === "indexes") {
-            return { sql: escapeName(columnName), params: [] };
-          }
-          const schemaName = chunk.table[import_table.Table.Symbol.Schema];
-          return {
-            sql: chunk.table[import_table.IsAlias] || schemaName === undefined ? escapeName(chunk.table[import_table.Table.Symbol.Name]) + "." + escapeName(columnName) : escapeName(schemaName) + "." + escapeName(chunk.table[import_table.Table.Symbol.Name]) + "." + escapeName(columnName),
-            params: []
-          };
-        }
-        if ((0, import_entity.is)(chunk, View)) {
-          const schemaName = chunk[import_view_common.ViewBaseConfig].schema;
-          const viewName = chunk[import_view_common.ViewBaseConfig].name;
-          return {
-            sql: schemaName === undefined || chunk[import_view_common.ViewBaseConfig].isAlias ? escapeName(viewName) : escapeName(schemaName) + "." + escapeName(viewName),
-            params: []
-          };
-        }
-        if ((0, import_entity.is)(chunk, Param)) {
-          if ((0, import_entity.is)(chunk.value, Placeholder)) {
-            return { sql: escapeParam(paramStartIndex.value++, chunk), params: [chunk], typings: ["none"] };
-          }
-          const mappedValue = chunk.value === null ? null : chunk.encoder.mapToDriverValue(chunk.value);
-          if ((0, import_entity.is)(mappedValue, SQL)) {
-            return this.buildQueryFromSourceParams([mappedValue], config);
-          }
-          if (inlineParams) {
-            return { sql: this.mapInlineParam(mappedValue, config), params: [] };
-          }
-          let typings = ["none"];
-          if (prepareTyping) {
-            typings = [prepareTyping(chunk.encoder)];
-          }
-          return { sql: escapeParam(paramStartIndex.value++, mappedValue), params: [mappedValue], typings };
-        }
-        if ((0, import_entity.is)(chunk, Placeholder)) {
-          return { sql: escapeParam(paramStartIndex.value++, chunk), params: [chunk], typings: ["none"] };
-        }
-        if ((0, import_entity.is)(chunk, SQL.Aliased) && chunk.fieldAlias !== undefined) {
-          return { sql: escapeName(chunk.fieldAlias), params: [] };
-        }
-        if ((0, import_entity.is)(chunk, import_subquery.Subquery)) {
-          if (chunk._.isWith) {
-            return { sql: escapeName(chunk._.alias), params: [] };
-          }
-          return this.buildQueryFromSourceParams([
-            new StringChunk("("),
-            chunk._.sql,
-            new StringChunk(") "),
-            new Name(chunk._.alias)
-          ], config);
-        }
-        if ((0, import_enum.isPgEnum)(chunk)) {
-          if (chunk.schema) {
-            return { sql: escapeName(chunk.schema) + "." + escapeName(chunk.enumName), params: [] };
-          }
-          return { sql: escapeName(chunk.enumName), params: [] };
-        }
-        if (isSQLWrapper(chunk)) {
-          if (chunk.shouldOmitSQLParens?.()) {
-            return this.buildQueryFromSourceParams([chunk.getSQL()], config);
-          }
-          return this.buildQueryFromSourceParams([
-            new StringChunk("("),
-            chunk.getSQL(),
-            new StringChunk(")")
-          ], config);
-        }
-        if (inlineParams) {
-          return { sql: this.mapInlineParam(chunk, config), params: [] };
-        }
-        return { sql: escapeParam(paramStartIndex.value++, chunk), params: [chunk], typings: ["none"] };
-      }));
-    }
-    mapInlineParam(chunk, { escapeString }) {
-      if (chunk === null) {
-        return "null";
-      }
-      if (typeof chunk === "number" || typeof chunk === "boolean") {
-        return chunk.toString();
-      }
-      if (typeof chunk === "string") {
-        return escapeString(chunk);
-      }
-      if (typeof chunk === "object") {
-        const mappedValueAsString = chunk.toString();
-        if (mappedValueAsString === "[object Object]") {
-          return escapeString(JSON.stringify(chunk));
-        }
-        return escapeString(mappedValueAsString);
-      }
-      throw new Error("Unexpected param value: " + chunk);
-    }
-    getSQL() {
-      return this;
-    }
-    as(alias) {
-      if (alias === undefined) {
-        return this;
-      }
-      return new SQL.Aliased(this, alias);
-    }
-    mapWith(decoder) {
-      this.decoder = typeof decoder === "function" ? { mapFromDriverValue: decoder } : decoder;
-      return this;
-    }
-    inlineParams() {
-      this.shouldInlineParams = true;
-      return this;
-    }
-    if(condition) {
-      return condition ? this : undefined;
-    }
-  }
-
-  class Name {
-    constructor(value) {
-      this.value = value;
-    }
-    static [import_entity.entityKind] = "Name";
-    brand;
-    getSQL() {
-      return new SQL([this]);
-    }
-  }
-  function name(value) {
-    return new Name(value);
-  }
-  function isDriverValueEncoder(value) {
-    return typeof value === "object" && value !== null && "mapToDriverValue" in value && typeof value.mapToDriverValue === "function";
-  }
-  var noopDecoder = {
-    mapFromDriverValue: (value) => value
-  };
-  var noopEncoder = {
-    mapToDriverValue: (value) => value
-  };
-  var noopMapper = {
-    ...noopDecoder,
-    ...noopEncoder
-  };
-
-  class Param {
-    constructor(value, encoder = noopEncoder) {
-      this.value = value;
-      this.encoder = encoder;
-    }
-    static [import_entity.entityKind] = "Param";
-    brand;
-    getSQL() {
-      return new SQL([this]);
-    }
-  }
-  function param(value, encoder) {
-    return new Param(value, encoder);
-  }
-  function sql(strings, ...params) {
-    const queryChunks = [];
-    if (params.length > 0 || strings.length > 0 && strings[0] !== "") {
-      queryChunks.push(new StringChunk(strings[0]));
-    }
-    for (const [paramIndex, param2] of params.entries()) {
-      queryChunks.push(param2, new StringChunk(strings[paramIndex + 1]));
-    }
-    return new SQL(queryChunks);
-  }
-  ((sql2) => {
-    function empty() {
-      return new SQL([]);
-    }
-    sql2.empty = empty;
-    function fromList(list) {
-      return new SQL(list);
-    }
-    sql2.fromList = fromList;
-    function raw(str) {
-      return new SQL([new StringChunk(str)]);
-    }
-    sql2.raw = raw;
-    function join(chunks, separator) {
-      const result = [];
-      for (const [i, chunk] of chunks.entries()) {
-        if (i > 0 && separator !== undefined) {
-          result.push(separator);
-        }
-        result.push(chunk);
-      }
-      return new SQL(result);
-    }
-    sql2.join = join;
-    function identifier(value) {
-      return new Name(value);
-    }
-    sql2.identifier = identifier;
-    function placeholder2(name2) {
-      return new Placeholder(name2);
-    }
-    sql2.placeholder = placeholder2;
-    function param2(value, encoder) {
-      return new Param(value, encoder);
-    }
-    sql2.param = param2;
-  })(sql || (sql = {}));
-  ((SQL2) => {
-
-    class Aliased {
-      constructor(sql2, fieldAlias) {
-        this.sql = sql2;
-        this.fieldAlias = fieldAlias;
-      }
-      static [import_entity.entityKind] = "SQL.Aliased";
-      isSelectionField = false;
-      getSQL() {
-        return this.sql;
-      }
-      clone() {
-        return new Aliased(this.sql, this.fieldAlias);
-      }
-    }
-    SQL2.Aliased = Aliased;
-  })(SQL || (SQL = {}));
-
-  class Placeholder {
-    constructor(name2) {
-      this.name = name2;
-    }
-    static [import_entity.entityKind] = "Placeholder";
-    getSQL() {
-      return new SQL([this]);
-    }
-  }
-  function placeholder(name2) {
-    return new Placeholder(name2);
-  }
-  function fillPlaceholders(params, values) {
-    return params.map((p) => {
-      if ((0, import_entity.is)(p, Placeholder)) {
-        if (!(p.name in values)) {
-          throw new Error(`No value for placeholder "${p.name}" was provided`);
-        }
-        return values[p.name];
-      }
-      if ((0, import_entity.is)(p, Param) && (0, import_entity.is)(p.value, Placeholder)) {
-        if (!(p.value.name in values)) {
-          throw new Error(`No value for placeholder "${p.value.name}" was provided`);
-        }
-        return p.encoder.mapToDriverValue(values[p.value.name]);
-      }
-      return p;
-    });
-  }
-  var IsDrizzleView = Symbol.for("drizzle:IsDrizzleView");
-
-  class View {
-    static [import_entity.entityKind] = "View";
-    [import_view_common.ViewBaseConfig];
-    [IsDrizzleView] = true;
-    constructor({ name: name2, schema, selectedFields, query }) {
-      this[import_view_common.ViewBaseConfig] = {
-        name: name2,
-        originalName: name2,
-        schema,
-        selectedFields,
-        query,
-        isExisting: !query,
-        isAlias: false
-      };
-    }
-    getSQL() {
-      return new SQL([this]);
-    }
-  }
-  function isView(view) {
-    return typeof view === "object" && view !== null && IsDrizzleView in view;
-  }
-  function getViewName(view) {
-    return view[import_view_common.ViewBaseConfig].name;
-  }
-  import_column.Column.prototype.getSQL = function() {
-    return new SQL([this]);
-  };
-  import_table.Table.prototype.getSQL = function() {
-    return new SQL([this]);
-  };
-  import_subquery.Subquery.prototype.getSQL = function() {
-    return new SQL([this]);
-  };
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/alias.cjs
-var require_alias = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var alias_exports = {};
-  __export(alias_exports, {
-    ColumnAliasProxyHandler: () => ColumnAliasProxyHandler,
-    RelationTableAliasProxyHandler: () => RelationTableAliasProxyHandler,
-    TableAliasProxyHandler: () => TableAliasProxyHandler,
-    aliasedRelation: () => aliasedRelation,
-    aliasedTable: () => aliasedTable,
-    aliasedTableColumn: () => aliasedTableColumn,
-    mapColumnsInAliasedSQLToAlias: () => mapColumnsInAliasedSQLToAlias,
-    mapColumnsInSQLToAlias: () => mapColumnsInSQLToAlias
-  });
-  module.exports = __toCommonJS(alias_exports);
-  var import_column = require_column();
-  var import_entity = require_entity();
-  var import_sql = require_sql();
-  var import_table = require_table();
-  var import_view_common = require_view_common();
-
-  class ColumnAliasProxyHandler {
-    constructor(table) {
-      this.table = table;
-    }
-    static [import_entity.entityKind] = "ColumnAliasProxyHandler";
-    get(columnObj, prop) {
-      if (prop === "table") {
-        return this.table;
-      }
-      return columnObj[prop];
-    }
-  }
-
-  class TableAliasProxyHandler {
-    constructor(alias, replaceOriginalName) {
-      this.alias = alias;
-      this.replaceOriginalName = replaceOriginalName;
-    }
-    static [import_entity.entityKind] = "TableAliasProxyHandler";
-    get(target, prop) {
-      if (prop === import_table.Table.Symbol.IsAlias) {
-        return true;
-      }
-      if (prop === import_table.Table.Symbol.Name) {
-        return this.alias;
-      }
-      if (this.replaceOriginalName && prop === import_table.Table.Symbol.OriginalName) {
-        return this.alias;
-      }
-      if (prop === import_view_common.ViewBaseConfig) {
-        return {
-          ...target[import_view_common.ViewBaseConfig],
-          name: this.alias,
-          isAlias: true
-        };
-      }
-      if (prop === import_table.Table.Symbol.Columns) {
-        const columns = target[import_table.Table.Symbol.Columns];
-        if (!columns) {
-          return columns;
-        }
-        const proxiedColumns = {};
-        Object.keys(columns).map((key) => {
-          proxiedColumns[key] = new Proxy(columns[key], new ColumnAliasProxyHandler(new Proxy(target, this)));
-        });
-        return proxiedColumns;
-      }
-      const value = target[prop];
-      if ((0, import_entity.is)(value, import_column.Column)) {
-        return new Proxy(value, new ColumnAliasProxyHandler(new Proxy(target, this)));
-      }
-      return value;
-    }
-  }
-
-  class RelationTableAliasProxyHandler {
-    constructor(alias) {
-      this.alias = alias;
-    }
-    static [import_entity.entityKind] = "RelationTableAliasProxyHandler";
-    get(target, prop) {
-      if (prop === "sourceTable") {
-        return aliasedTable(target.sourceTable, this.alias);
-      }
-      return target[prop];
-    }
-  }
-  function aliasedTable(table, tableAlias) {
-    return new Proxy(table, new TableAliasProxyHandler(tableAlias, false));
-  }
-  function aliasedRelation(relation, tableAlias) {
-    return new Proxy(relation, new RelationTableAliasProxyHandler(tableAlias));
-  }
-  function aliasedTableColumn(column, tableAlias) {
-    return new Proxy(column, new ColumnAliasProxyHandler(new Proxy(column.table, new TableAliasProxyHandler(tableAlias, false))));
-  }
-  function mapColumnsInAliasedSQLToAlias(query, alias) {
-    return new import_sql.SQL.Aliased(mapColumnsInSQLToAlias(query.sql, alias), query.fieldAlias);
-  }
-  function mapColumnsInSQLToAlias(query, alias) {
-    return import_sql.sql.join(query.queryChunks.map((c) => {
-      if ((0, import_entity.is)(c, import_column.Column)) {
-        return aliasedTableColumn(c, alias);
-      }
-      if ((0, import_entity.is)(c, import_sql.SQL)) {
-        return mapColumnsInSQLToAlias(c, alias);
-      }
-      if ((0, import_entity.is)(c, import_sql.SQL.Aliased)) {
-        return mapColumnsInAliasedSQLToAlias(c, alias);
-      }
-      return c;
-    }));
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/errors.cjs
-var require_errors = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var errors_exports = {};
-  __export(errors_exports, {
-    DrizzleError: () => DrizzleError,
-    DrizzleQueryError: () => DrizzleQueryError,
-    TransactionRollbackError: () => TransactionRollbackError
-  });
-  module.exports = __toCommonJS(errors_exports);
-  var import_entity = require_entity();
-
-  class DrizzleError extends Error {
-    static [import_entity.entityKind] = "DrizzleError";
-    constructor({ message, cause }) {
-      super(message);
-      this.name = "DrizzleError";
-      this.cause = cause;
-    }
-  }
-
-  class DrizzleQueryError extends Error {
-    constructor(query, params, cause) {
-      super(`Failed query: ${query}
-params: ${params}`);
-      this.query = query;
-      this.params = params;
-      this.cause = cause;
-      Error.captureStackTrace(this, DrizzleQueryError);
-      if (cause)
-        this.cause = cause;
-    }
-  }
-
-  class TransactionRollbackError extends DrizzleError {
-    static [import_entity.entityKind] = "TransactionRollbackError";
-    constructor() {
-      super({ message: "Rollback" });
-    }
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/logger.cjs
-var require_logger = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var logger_exports = {};
-  __export(logger_exports, {
-    ConsoleLogWriter: () => ConsoleLogWriter,
-    DefaultLogger: () => DefaultLogger,
-    NoopLogger: () => NoopLogger
-  });
-  module.exports = __toCommonJS(logger_exports);
-  var import_entity = require_entity();
-
-  class ConsoleLogWriter {
-    static [import_entity.entityKind] = "ConsoleLogWriter";
-    write(message) {
-      console.log(message);
-    }
-  }
-
-  class DefaultLogger {
-    static [import_entity.entityKind] = "DefaultLogger";
-    writer;
-    constructor(config) {
-      this.writer = config?.writer ?? new ConsoleLogWriter;
-    }
-    logQuery(query, params) {
-      const stringifiedParams = params.map((p) => {
-        try {
-          return JSON.stringify(p);
-        } catch {
-          return String(p);
-        }
-      });
-      const paramsStr = stringifiedParams.length ? ` -- params: [${stringifiedParams.join(", ")}]` : "";
-      this.writer.write(`Query: ${query}${paramsStr}`);
-    }
-  }
-
-  class NoopLogger {
-    static [import_entity.entityKind] = "NoopLogger";
-    logQuery() {}
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/operations.cjs
-var require_operations = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var operations_exports = {};
-  module.exports = __toCommonJS(operations_exports);
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/query-promise.cjs
-var require_query_promise = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var query_promise_exports = {};
-  __export(query_promise_exports, {
-    QueryPromise: () => QueryPromise
-  });
-  module.exports = __toCommonJS(query_promise_exports);
-  var import_entity = require_entity();
-
-  class QueryPromise {
-    static [import_entity.entityKind] = "QueryPromise";
-    [Symbol.toStringTag] = "QueryPromise";
-    catch(onRejected) {
-      return this.then(undefined, onRejected);
-    }
-    finally(onFinally) {
-      return this.then((value) => {
-        onFinally?.();
-        return value;
-      }, (reason) => {
-        onFinally?.();
-        throw reason;
-      });
-    }
-    then(onFulfilled, onRejected) {
-      return this.execute().then(onFulfilled, onRejected);
-    }
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/utils.cjs
-var require_utils = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var utils_exports = {};
-  __export(utils_exports, {
-    applyMixins: () => applyMixins,
-    getColumnNameAndConfig: () => getColumnNameAndConfig,
-    getTableColumns: () => getTableColumns,
-    getTableLikeName: () => getTableLikeName,
-    getViewSelectedFields: () => getViewSelectedFields,
-    haveSameKeys: () => haveSameKeys,
-    isConfig: () => isConfig,
-    mapResultRow: () => mapResultRow,
-    mapUpdateSet: () => mapUpdateSet,
-    orderSelectedFields: () => orderSelectedFields,
-    textDecoder: () => textDecoder
-  });
-  module.exports = __toCommonJS(utils_exports);
-  var import_column = require_column();
-  var import_entity = require_entity();
-  var import_sql = require_sql();
-  var import_subquery = require_subquery();
-  var import_table = require_table();
-  var import_view_common = require_view_common();
-  function mapResultRow(columns, row, joinsNotNullableMap) {
-    const nullifyMap = {};
-    const result = columns.reduce((result2, { path, field }, columnIndex) => {
-      let decoder;
-      if ((0, import_entity.is)(field, import_column.Column)) {
-        decoder = field;
-      } else if ((0, import_entity.is)(field, import_sql.SQL)) {
-        decoder = field.decoder;
-      } else if ((0, import_entity.is)(field, import_subquery.Subquery)) {
-        decoder = field._.sql.decoder;
-      } else {
-        decoder = field.sql.decoder;
-      }
-      let node = result2;
-      for (const [pathChunkIndex, pathChunk] of path.entries()) {
-        if (pathChunkIndex < path.length - 1) {
-          if (!(pathChunk in node)) {
-            node[pathChunk] = {};
-          }
-          node = node[pathChunk];
-        } else {
-          const rawValue = row[columnIndex];
-          const value = node[pathChunk] = rawValue === null ? null : decoder.mapFromDriverValue(rawValue);
-          if (joinsNotNullableMap && (0, import_entity.is)(field, import_column.Column) && path.length === 2) {
-            const objectName = path[0];
-            if (!(objectName in nullifyMap)) {
-              nullifyMap[objectName] = value === null ? (0, import_table.getTableName)(field.table) : false;
-            } else if (typeof nullifyMap[objectName] === "string" && nullifyMap[objectName] !== (0, import_table.getTableName)(field.table)) {
-              nullifyMap[objectName] = false;
-            }
-          }
-        }
-      }
-      return result2;
-    }, {});
-    if (joinsNotNullableMap && Object.keys(nullifyMap).length > 0) {
-      for (const [objectName, tableName] of Object.entries(nullifyMap)) {
-        if (typeof tableName === "string" && !joinsNotNullableMap[tableName]) {
-          result[objectName] = null;
-        }
-      }
-    }
-    return result;
-  }
-  function orderSelectedFields(fields, pathPrefix) {
-    return Object.entries(fields).reduce((result, [name, field]) => {
-      if (typeof name !== "string") {
-        return result;
-      }
-      const newPath = pathPrefix ? [...pathPrefix, name] : [name];
-      if ((0, import_entity.is)(field, import_column.Column) || (0, import_entity.is)(field, import_sql.SQL) || (0, import_entity.is)(field, import_sql.SQL.Aliased) || (0, import_entity.is)(field, import_subquery.Subquery)) {
-        result.push({ path: newPath, field });
-      } else if ((0, import_entity.is)(field, import_table.Table)) {
-        result.push(...orderSelectedFields(field[import_table.Table.Symbol.Columns], newPath));
-      } else {
-        result.push(...orderSelectedFields(field, newPath));
-      }
-      return result;
-    }, []);
-  }
-  function haveSameKeys(left, right) {
-    const leftKeys = Object.keys(left);
-    const rightKeys = Object.keys(right);
-    if (leftKeys.length !== rightKeys.length) {
-      return false;
-    }
-    for (const [index, key] of leftKeys.entries()) {
-      if (key !== rightKeys[index]) {
-        return false;
-      }
-    }
-    return true;
-  }
-  function mapUpdateSet(table, values) {
-    const entries = Object.entries(values).filter(([, value]) => value !== undefined).map(([key, value]) => {
-      if ((0, import_entity.is)(value, import_sql.SQL) || (0, import_entity.is)(value, import_column.Column)) {
-        return [key, value];
-      } else {
-        return [key, new import_sql.Param(value, table[import_table.Table.Symbol.Columns][key])];
-      }
-    });
-    if (entries.length === 0) {
-      throw new Error("No values to set");
-    }
-    return Object.fromEntries(entries);
-  }
-  function applyMixins(baseClass, extendedClasses) {
-    for (const extendedClass of extendedClasses) {
-      for (const name of Object.getOwnPropertyNames(extendedClass.prototype)) {
-        if (name === "constructor")
-          continue;
-        Object.defineProperty(baseClass.prototype, name, Object.getOwnPropertyDescriptor(extendedClass.prototype, name) || /* @__PURE__ */ Object.create(null));
-      }
-    }
-  }
-  function getTableColumns(table) {
-    return table[import_table.Table.Symbol.Columns];
-  }
-  function getViewSelectedFields(view) {
-    return view[import_view_common.ViewBaseConfig].selectedFields;
-  }
-  function getTableLikeName(table) {
-    return (0, import_entity.is)(table, import_subquery.Subquery) ? table._.alias : (0, import_entity.is)(table, import_sql.View) ? table[import_view_common.ViewBaseConfig].name : (0, import_entity.is)(table, import_sql.SQL) ? undefined : table[import_table.Table.Symbol.IsAlias] ? table[import_table.Table.Symbol.Name] : table[import_table.Table.Symbol.BaseName];
-  }
-  function getColumnNameAndConfig(a, b) {
-    return {
-      name: typeof a === "string" && a.length > 0 ? a : "",
-      config: typeof a === "object" ? a : b
-    };
-  }
-  function isConfig(data) {
-    if (typeof data !== "object" || data === null)
-      return false;
-    if (data.constructor.name !== "Object")
-      return false;
-    if ("logger" in data) {
-      const type = typeof data["logger"];
-      if (type !== "boolean" && (type !== "object" || typeof data["logger"]["logQuery"] !== "function") && type !== "undefined")
-        return false;
-      return true;
-    }
-    if ("schema" in data) {
-      const type = typeof data["schema"];
-      if (type !== "object" && type !== "undefined")
-        return false;
-      return true;
-    }
-    if ("casing" in data) {
-      const type = typeof data["casing"];
-      if (type !== "string" && type !== "undefined")
-        return false;
-      return true;
-    }
-    if ("mode" in data) {
-      if (data["mode"] !== "default" || data["mode"] !== "planetscale" || data["mode"] !== undefined)
-        return false;
-      return true;
-    }
-    if ("connection" in data) {
-      const type = typeof data["connection"];
-      if (type !== "string" && type !== "object" && type !== "undefined")
-        return false;
-      return true;
-    }
-    if ("client" in data) {
-      const type = typeof data["client"];
-      if (type !== "object" && type !== "function" && type !== "undefined")
-        return false;
-      return true;
-    }
-    if (Object.keys(data).length === 0)
-      return true;
-    return false;
-  }
-  var textDecoder = typeof TextDecoder === "undefined" ? null : new TextDecoder;
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/int.common.cjs
-var require_int_common = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var int_common_exports = {};
-  __export(int_common_exports, {
-    PgIntColumnBaseBuilder: () => PgIntColumnBaseBuilder
-  });
-  module.exports = __toCommonJS(int_common_exports);
-  var import_entity = require_entity();
-  var import_common = require_common();
-
-  class PgIntColumnBaseBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgIntColumnBaseBuilder";
-    generatedAlwaysAsIdentity(sequence) {
-      if (sequence) {
-        const { name, ...options } = sequence;
-        this.config.generatedIdentity = {
-          type: "always",
-          sequenceName: name,
-          sequenceOptions: options
-        };
-      } else {
-        this.config.generatedIdentity = {
-          type: "always"
-        };
-      }
-      this.config.hasDefault = true;
-      this.config.notNull = true;
-      return this;
-    }
-    generatedByDefaultAsIdentity(sequence) {
-      if (sequence) {
-        const { name, ...options } = sequence;
-        this.config.generatedIdentity = {
-          type: "byDefault",
-          sequenceName: name,
-          sequenceOptions: options
-        };
-      } else {
-        this.config.generatedIdentity = {
-          type: "byDefault"
-        };
-      }
-      this.config.hasDefault = true;
-      this.config.notNull = true;
-      return this;
-    }
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/bigint.cjs
-var require_bigint = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var bigint_exports = {};
-  __export(bigint_exports, {
-    PgBigInt53: () => PgBigInt53,
-    PgBigInt53Builder: () => PgBigInt53Builder,
-    PgBigInt64: () => PgBigInt64,
-    PgBigInt64Builder: () => PgBigInt64Builder,
-    bigint: () => bigint
-  });
-  module.exports = __toCommonJS(bigint_exports);
-  var import_entity = require_entity();
-  var import_utils = require_utils();
-  var import_common = require_common();
-  var import_int_common = require_int_common();
-
-  class PgBigInt53Builder extends import_int_common.PgIntColumnBaseBuilder {
-    static [import_entity.entityKind] = "PgBigInt53Builder";
-    constructor(name) {
-      super(name, "number", "PgBigInt53");
-    }
-    build(table) {
-      return new PgBigInt53(table, this.config);
-    }
-  }
-
-  class PgBigInt53 extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgBigInt53";
-    getSQLType() {
-      return "bigint";
-    }
-    mapFromDriverValue(value) {
-      if (typeof value === "number") {
-        return value;
-      }
-      return Number(value);
-    }
-  }
-
-  class PgBigInt64Builder extends import_int_common.PgIntColumnBaseBuilder {
-    static [import_entity.entityKind] = "PgBigInt64Builder";
-    constructor(name) {
-      super(name, "bigint", "PgBigInt64");
-    }
-    build(table) {
-      return new PgBigInt64(table, this.config);
-    }
-  }
-
-  class PgBigInt64 extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgBigInt64";
-    getSQLType() {
-      return "bigint";
-    }
-    mapFromDriverValue(value) {
-      return BigInt(value);
-    }
-  }
-  function bigint(a, b) {
-    const { name, config } = (0, import_utils.getColumnNameAndConfig)(a, b);
-    if (config.mode === "number") {
-      return new PgBigInt53Builder(name);
-    }
-    return new PgBigInt64Builder(name);
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/bigserial.cjs
-var require_bigserial = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var bigserial_exports = {};
-  __export(bigserial_exports, {
-    PgBigSerial53: () => PgBigSerial53,
-    PgBigSerial53Builder: () => PgBigSerial53Builder,
-    PgBigSerial64: () => PgBigSerial64,
-    PgBigSerial64Builder: () => PgBigSerial64Builder,
-    bigserial: () => bigserial
-  });
-  module.exports = __toCommonJS(bigserial_exports);
-  var import_entity = require_entity();
-  var import_utils = require_utils();
-  var import_common = require_common();
-
-  class PgBigSerial53Builder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgBigSerial53Builder";
-    constructor(name) {
-      super(name, "number", "PgBigSerial53");
-      this.config.hasDefault = true;
-      this.config.notNull = true;
-    }
-    build(table) {
-      return new PgBigSerial53(table, this.config);
-    }
-  }
-
-  class PgBigSerial53 extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgBigSerial53";
-    getSQLType() {
-      return "bigserial";
-    }
-    mapFromDriverValue(value) {
-      if (typeof value === "number") {
-        return value;
-      }
-      return Number(value);
-    }
-  }
-
-  class PgBigSerial64Builder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgBigSerial64Builder";
-    constructor(name) {
-      super(name, "bigint", "PgBigSerial64");
-      this.config.hasDefault = true;
-    }
-    build(table) {
-      return new PgBigSerial64(table, this.config);
-    }
-  }
-
-  class PgBigSerial64 extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgBigSerial64";
-    getSQLType() {
-      return "bigserial";
-    }
-    mapFromDriverValue(value) {
-      return BigInt(value);
-    }
-  }
-  function bigserial(a, b) {
-    const { name, config } = (0, import_utils.getColumnNameAndConfig)(a, b);
-    if (config.mode === "number") {
-      return new PgBigSerial53Builder(name);
-    }
-    return new PgBigSerial64Builder(name);
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/boolean.cjs
-var require_boolean = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var boolean_exports = {};
-  __export(boolean_exports, {
-    PgBoolean: () => PgBoolean,
-    PgBooleanBuilder: () => PgBooleanBuilder,
-    boolean: () => boolean
-  });
-  module.exports = __toCommonJS(boolean_exports);
-  var import_entity = require_entity();
-  var import_common = require_common();
-
-  class PgBooleanBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgBooleanBuilder";
-    constructor(name) {
-      super(name, "boolean", "PgBoolean");
-    }
-    build(table) {
-      return new PgBoolean(table, this.config);
-    }
-  }
-
-  class PgBoolean extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgBoolean";
-    getSQLType() {
-      return "boolean";
-    }
-  }
-  function boolean(name) {
-    return new PgBooleanBuilder(name ?? "");
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/char.cjs
-var require_char = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var char_exports = {};
-  __export(char_exports, {
-    PgChar: () => PgChar,
-    PgCharBuilder: () => PgCharBuilder,
-    char: () => char
-  });
-  module.exports = __toCommonJS(char_exports);
-  var import_entity = require_entity();
-  var import_utils = require_utils();
-  var import_common = require_common();
-
-  class PgCharBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgCharBuilder";
-    constructor(name, config) {
-      super(name, "string", "PgChar");
-      this.config.length = config.length;
-      this.config.enumValues = config.enum;
-    }
-    build(table) {
-      return new PgChar(table, this.config);
-    }
-  }
-
-  class PgChar extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgChar";
-    length = this.config.length;
-    enumValues = this.config.enumValues;
-    getSQLType() {
-      return this.length === undefined ? `char` : `char(${this.length})`;
-    }
-  }
-  function char(a, b = {}) {
-    const { name, config } = (0, import_utils.getColumnNameAndConfig)(a, b);
-    return new PgCharBuilder(name, config);
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/cidr.cjs
-var require_cidr = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var cidr_exports = {};
-  __export(cidr_exports, {
-    PgCidr: () => PgCidr,
-    PgCidrBuilder: () => PgCidrBuilder,
-    cidr: () => cidr
-  });
-  module.exports = __toCommonJS(cidr_exports);
-  var import_entity = require_entity();
-  var import_common = require_common();
-
-  class PgCidrBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgCidrBuilder";
-    constructor(name) {
-      super(name, "string", "PgCidr");
-    }
-    build(table) {
-      return new PgCidr(table, this.config);
-    }
-  }
-
-  class PgCidr extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgCidr";
-    getSQLType() {
-      return "cidr";
-    }
-  }
-  function cidr(name) {
-    return new PgCidrBuilder(name ?? "");
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/custom.cjs
-var require_custom = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var custom_exports = {};
-  __export(custom_exports, {
-    PgCustomColumn: () => PgCustomColumn,
-    PgCustomColumnBuilder: () => PgCustomColumnBuilder,
-    customType: () => customType
-  });
-  module.exports = __toCommonJS(custom_exports);
-  var import_entity = require_entity();
-  var import_utils = require_utils();
-  var import_common = require_common();
-
-  class PgCustomColumnBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgCustomColumnBuilder";
-    constructor(name, fieldConfig, customTypeParams) {
-      super(name, "custom", "PgCustomColumn");
-      this.config.fieldConfig = fieldConfig;
-      this.config.customTypeParams = customTypeParams;
-    }
-    build(table) {
-      return new PgCustomColumn(table, this.config);
-    }
-  }
-
-  class PgCustomColumn extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgCustomColumn";
-    sqlName;
-    mapTo;
-    mapFrom;
-    constructor(table, config) {
-      super(table, config);
-      this.sqlName = config.customTypeParams.dataType(config.fieldConfig);
-      this.mapTo = config.customTypeParams.toDriver;
-      this.mapFrom = config.customTypeParams.fromDriver;
-    }
-    getSQLType() {
-      return this.sqlName;
-    }
-    mapFromDriverValue(value) {
-      return typeof this.mapFrom === "function" ? this.mapFrom(value) : value;
-    }
-    mapToDriverValue(value) {
-      return typeof this.mapTo === "function" ? this.mapTo(value) : value;
-    }
-  }
-  function customType(customTypeParams) {
-    return (a, b) => {
-      const { name, config } = (0, import_utils.getColumnNameAndConfig)(a, b);
-      return new PgCustomColumnBuilder(name, config, customTypeParams);
-    };
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/date.common.cjs
-var require_date_common = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var date_common_exports = {};
-  __export(date_common_exports, {
-    PgDateColumnBaseBuilder: () => PgDateColumnBaseBuilder
-  });
-  module.exports = __toCommonJS(date_common_exports);
-  var import_entity = require_entity();
-  var import_sql = require_sql();
-  var import_common = require_common();
-
-  class PgDateColumnBaseBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgDateColumnBaseBuilder";
-    defaultNow() {
-      return this.default(import_sql.sql`now()`);
-    }
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/date.cjs
-var require_date = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var date_exports = {};
-  __export(date_exports, {
-    PgDate: () => PgDate,
-    PgDateBuilder: () => PgDateBuilder,
-    PgDateString: () => PgDateString,
-    PgDateStringBuilder: () => PgDateStringBuilder,
-    date: () => date
-  });
-  module.exports = __toCommonJS(date_exports);
-  var import_entity = require_entity();
-  var import_utils = require_utils();
-  var import_common = require_common();
-  var import_date_common = require_date_common();
-
-  class PgDateBuilder extends import_date_common.PgDateColumnBaseBuilder {
-    static [import_entity.entityKind] = "PgDateBuilder";
-    constructor(name) {
-      super(name, "date", "PgDate");
-    }
-    build(table) {
-      return new PgDate(table, this.config);
-    }
-  }
-
-  class PgDate extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgDate";
-    getSQLType() {
-      return "date";
-    }
-    mapFromDriverValue(value) {
-      if (typeof value === "string")
-        return new Date(value);
-      return value;
-    }
-    mapToDriverValue(value) {
-      return value.toISOString();
-    }
-  }
-
-  class PgDateStringBuilder extends import_date_common.PgDateColumnBaseBuilder {
-    static [import_entity.entityKind] = "PgDateStringBuilder";
-    constructor(name) {
-      super(name, "string", "PgDateString");
-    }
-    build(table) {
-      return new PgDateString(table, this.config);
-    }
-  }
-
-  class PgDateString extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgDateString";
-    getSQLType() {
-      return "date";
-    }
-    mapFromDriverValue(value) {
-      if (typeof value === "string")
-        return value;
-      return value.toISOString().slice(0, -14);
-    }
-  }
-  function date(a, b) {
-    const { name, config } = (0, import_utils.getColumnNameAndConfig)(a, b);
-    if (config?.mode === "date") {
-      return new PgDateBuilder(name);
-    }
-    return new PgDateStringBuilder(name);
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/double-precision.cjs
-var require_double_precision = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var double_precision_exports = {};
-  __export(double_precision_exports, {
-    PgDoublePrecision: () => PgDoublePrecision,
-    PgDoublePrecisionBuilder: () => PgDoublePrecisionBuilder,
-    doublePrecision: () => doublePrecision
-  });
-  module.exports = __toCommonJS(double_precision_exports);
-  var import_entity = require_entity();
-  var import_common = require_common();
-
-  class PgDoublePrecisionBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgDoublePrecisionBuilder";
-    constructor(name) {
-      super(name, "number", "PgDoublePrecision");
-    }
-    build(table) {
-      return new PgDoublePrecision(table, this.config);
-    }
-  }
-
-  class PgDoublePrecision extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgDoublePrecision";
-    getSQLType() {
-      return "double precision";
-    }
-    mapFromDriverValue(value) {
-      if (typeof value === "string") {
-        return Number.parseFloat(value);
-      }
-      return value;
-    }
-  }
-  function doublePrecision(name) {
-    return new PgDoublePrecisionBuilder(name ?? "");
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/inet.cjs
-var require_inet = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var inet_exports = {};
-  __export(inet_exports, {
-    PgInet: () => PgInet,
-    PgInetBuilder: () => PgInetBuilder,
-    inet: () => inet
-  });
-  module.exports = __toCommonJS(inet_exports);
-  var import_entity = require_entity();
-  var import_common = require_common();
-
-  class PgInetBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgInetBuilder";
-    constructor(name) {
-      super(name, "string", "PgInet");
-    }
-    build(table) {
-      return new PgInet(table, this.config);
-    }
-  }
-
-  class PgInet extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgInet";
-    getSQLType() {
-      return "inet";
-    }
-  }
-  function inet(name) {
-    return new PgInetBuilder(name ?? "");
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/integer.cjs
-var require_integer = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var integer_exports = {};
-  __export(integer_exports, {
-    PgInteger: () => PgInteger,
-    PgIntegerBuilder: () => PgIntegerBuilder,
-    integer: () => integer
-  });
-  module.exports = __toCommonJS(integer_exports);
-  var import_entity = require_entity();
-  var import_common = require_common();
-  var import_int_common = require_int_common();
-
-  class PgIntegerBuilder extends import_int_common.PgIntColumnBaseBuilder {
-    static [import_entity.entityKind] = "PgIntegerBuilder";
-    constructor(name) {
-      super(name, "number", "PgInteger");
-    }
-    build(table) {
-      return new PgInteger(table, this.config);
-    }
-  }
-
-  class PgInteger extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgInteger";
-    getSQLType() {
-      return "integer";
-    }
-    mapFromDriverValue(value) {
-      if (typeof value === "string") {
-        return Number.parseInt(value);
-      }
-      return value;
-    }
-  }
-  function integer(name) {
-    return new PgIntegerBuilder(name ?? "");
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/interval.cjs
-var require_interval = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var interval_exports = {};
-  __export(interval_exports, {
-    PgInterval: () => PgInterval,
-    PgIntervalBuilder: () => PgIntervalBuilder,
-    interval: () => interval
-  });
-  module.exports = __toCommonJS(interval_exports);
-  var import_entity = require_entity();
-  var import_utils = require_utils();
-  var import_common = require_common();
-
-  class PgIntervalBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgIntervalBuilder";
-    constructor(name, intervalConfig) {
-      super(name, "string", "PgInterval");
-      this.config.intervalConfig = intervalConfig;
-    }
-    build(table) {
-      return new PgInterval(table, this.config);
-    }
-  }
-
-  class PgInterval extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgInterval";
-    fields = this.config.intervalConfig.fields;
-    precision = this.config.intervalConfig.precision;
-    getSQLType() {
-      const fields = this.fields ? ` ${this.fields}` : "";
-      const precision = this.precision ? `(${this.precision})` : "";
-      return `interval${fields}${precision}`;
-    }
-  }
-  function interval(a, b = {}) {
-    const { name, config } = (0, import_utils.getColumnNameAndConfig)(a, b);
-    return new PgIntervalBuilder(name, config);
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/json.cjs
-var require_json = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var json_exports = {};
-  __export(json_exports, {
-    PgJson: () => PgJson,
-    PgJsonBuilder: () => PgJsonBuilder,
-    json: () => json
-  });
-  module.exports = __toCommonJS(json_exports);
-  var import_entity = require_entity();
-  var import_common = require_common();
-
-  class PgJsonBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgJsonBuilder";
-    constructor(name) {
-      super(name, "json", "PgJson");
-    }
-    build(table) {
-      return new PgJson(table, this.config);
-    }
-  }
-
-  class PgJson extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgJson";
-    constructor(table, config) {
-      super(table, config);
-    }
-    getSQLType() {
-      return "json";
-    }
-    mapToDriverValue(value) {
-      return JSON.stringify(value);
-    }
-    mapFromDriverValue(value) {
-      if (typeof value === "string") {
-        try {
-          return JSON.parse(value);
-        } catch {
-          return value;
-        }
-      }
-      return value;
-    }
-  }
-  function json(name) {
-    return new PgJsonBuilder(name ?? "");
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/jsonb.cjs
-var require_jsonb = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var jsonb_exports = {};
-  __export(jsonb_exports, {
-    PgJsonb: () => PgJsonb,
-    PgJsonbBuilder: () => PgJsonbBuilder,
-    jsonb: () => jsonb
-  });
-  module.exports = __toCommonJS(jsonb_exports);
-  var import_entity = require_entity();
-  var import_common = require_common();
-
-  class PgJsonbBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgJsonbBuilder";
-    constructor(name) {
-      super(name, "json", "PgJsonb");
-    }
-    build(table) {
-      return new PgJsonb(table, this.config);
-    }
-  }
-
-  class PgJsonb extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgJsonb";
-    constructor(table, config) {
-      super(table, config);
-    }
-    getSQLType() {
-      return "jsonb";
-    }
-    mapToDriverValue(value) {
-      return JSON.stringify(value);
-    }
-    mapFromDriverValue(value) {
-      if (typeof value === "string") {
-        try {
-          return JSON.parse(value);
-        } catch {
-          return value;
-        }
-      }
-      return value;
-    }
-  }
-  function jsonb(name) {
-    return new PgJsonbBuilder(name ?? "");
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/line.cjs
-var require_line = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var line_exports = {};
-  __export(line_exports, {
-    PgLineABC: () => PgLineABC,
-    PgLineABCBuilder: () => PgLineABCBuilder,
-    PgLineBuilder: () => PgLineBuilder,
-    PgLineTuple: () => PgLineTuple,
-    line: () => line
-  });
-  module.exports = __toCommonJS(line_exports);
-  var import_entity = require_entity();
-  var import_utils = require_utils();
-  var import_common = require_common();
-
-  class PgLineBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgLineBuilder";
-    constructor(name) {
-      super(name, "array", "PgLine");
-    }
-    build(table) {
-      return new PgLineTuple(table, this.config);
-    }
-  }
-
-  class PgLineTuple extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgLine";
-    getSQLType() {
-      return "line";
-    }
-    mapFromDriverValue(value) {
-      const [a, b, c] = value.slice(1, -1).split(",");
-      return [Number.parseFloat(a), Number.parseFloat(b), Number.parseFloat(c)];
-    }
-    mapToDriverValue(value) {
-      return `{${value[0]},${value[1]},${value[2]}}`;
-    }
-  }
-
-  class PgLineABCBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgLineABCBuilder";
-    constructor(name) {
-      super(name, "json", "PgLineABC");
-    }
-    build(table) {
-      return new PgLineABC(table, this.config);
-    }
-  }
-
-  class PgLineABC extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgLineABC";
-    getSQLType() {
-      return "line";
-    }
-    mapFromDriverValue(value) {
-      const [a, b, c] = value.slice(1, -1).split(",");
-      return { a: Number.parseFloat(a), b: Number.parseFloat(b), c: Number.parseFloat(c) };
-    }
-    mapToDriverValue(value) {
-      return `{${value.a},${value.b},${value.c}}`;
-    }
-  }
-  function line(a, b) {
-    const { name, config } = (0, import_utils.getColumnNameAndConfig)(a, b);
-    if (!config?.mode || config.mode === "tuple") {
-      return new PgLineBuilder(name);
-    }
-    return new PgLineABCBuilder(name);
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/macaddr.cjs
-var require_macaddr = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var macaddr_exports = {};
-  __export(macaddr_exports, {
-    PgMacaddr: () => PgMacaddr,
-    PgMacaddrBuilder: () => PgMacaddrBuilder,
-    macaddr: () => macaddr
-  });
-  module.exports = __toCommonJS(macaddr_exports);
-  var import_entity = require_entity();
-  var import_common = require_common();
-
-  class PgMacaddrBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgMacaddrBuilder";
-    constructor(name) {
-      super(name, "string", "PgMacaddr");
-    }
-    build(table) {
-      return new PgMacaddr(table, this.config);
-    }
-  }
-
-  class PgMacaddr extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgMacaddr";
-    getSQLType() {
-      return "macaddr";
-    }
-  }
-  function macaddr(name) {
-    return new PgMacaddrBuilder(name ?? "");
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/macaddr8.cjs
-var require_macaddr8 = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var macaddr8_exports = {};
-  __export(macaddr8_exports, {
-    PgMacaddr8: () => PgMacaddr8,
-    PgMacaddr8Builder: () => PgMacaddr8Builder,
-    macaddr8: () => macaddr8
-  });
-  module.exports = __toCommonJS(macaddr8_exports);
-  var import_entity = require_entity();
-  var import_common = require_common();
-
-  class PgMacaddr8Builder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgMacaddr8Builder";
-    constructor(name) {
-      super(name, "string", "PgMacaddr8");
-    }
-    build(table) {
-      return new PgMacaddr8(table, this.config);
-    }
-  }
-
-  class PgMacaddr8 extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgMacaddr8";
-    getSQLType() {
-      return "macaddr8";
-    }
-  }
-  function macaddr8(name) {
-    return new PgMacaddr8Builder(name ?? "");
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/numeric.cjs
-var require_numeric = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var numeric_exports = {};
-  __export(numeric_exports, {
-    PgNumeric: () => PgNumeric,
-    PgNumericBigInt: () => PgNumericBigInt,
-    PgNumericBigIntBuilder: () => PgNumericBigIntBuilder,
-    PgNumericBuilder: () => PgNumericBuilder,
-    PgNumericNumber: () => PgNumericNumber,
-    PgNumericNumberBuilder: () => PgNumericNumberBuilder,
-    decimal: () => decimal,
-    numeric: () => numeric
-  });
-  module.exports = __toCommonJS(numeric_exports);
-  var import_entity = require_entity();
-  var import_utils = require_utils();
-  var import_common = require_common();
-
-  class PgNumericBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgNumericBuilder";
-    constructor(name, precision, scale) {
-      super(name, "string", "PgNumeric");
-      this.config.precision = precision;
-      this.config.scale = scale;
-    }
-    build(table) {
-      return new PgNumeric(table, this.config);
-    }
-  }
-
-  class PgNumeric extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgNumeric";
-    precision;
-    scale;
-    constructor(table, config) {
-      super(table, config);
-      this.precision = config.precision;
-      this.scale = config.scale;
-    }
-    mapFromDriverValue(value) {
-      if (typeof value === "string")
-        return value;
-      return String(value);
-    }
-    getSQLType() {
-      if (this.precision !== undefined && this.scale !== undefined) {
-        return `numeric(${this.precision}, ${this.scale})`;
-      } else if (this.precision === undefined) {
-        return "numeric";
-      } else {
-        return `numeric(${this.precision})`;
-      }
-    }
-  }
-
-  class PgNumericNumberBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgNumericNumberBuilder";
-    constructor(name, precision, scale) {
-      super(name, "number", "PgNumericNumber");
-      this.config.precision = precision;
-      this.config.scale = scale;
-    }
-    build(table) {
-      return new PgNumericNumber(table, this.config);
-    }
-  }
-
-  class PgNumericNumber extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgNumericNumber";
-    precision;
-    scale;
-    constructor(table, config) {
-      super(table, config);
-      this.precision = config.precision;
-      this.scale = config.scale;
-    }
-    mapFromDriverValue(value) {
-      if (typeof value === "number")
-        return value;
-      return Number(value);
-    }
-    mapToDriverValue = String;
-    getSQLType() {
-      if (this.precision !== undefined && this.scale !== undefined) {
-        return `numeric(${this.precision}, ${this.scale})`;
-      } else if (this.precision === undefined) {
-        return "numeric";
-      } else {
-        return `numeric(${this.precision})`;
-      }
-    }
-  }
-
-  class PgNumericBigIntBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgNumericBigIntBuilder";
-    constructor(name, precision, scale) {
-      super(name, "bigint", "PgNumericBigInt");
-      this.config.precision = precision;
-      this.config.scale = scale;
-    }
-    build(table) {
-      return new PgNumericBigInt(table, this.config);
-    }
-  }
-
-  class PgNumericBigInt extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgNumericBigInt";
-    precision;
-    scale;
-    constructor(table, config) {
-      super(table, config);
-      this.precision = config.precision;
-      this.scale = config.scale;
-    }
-    mapFromDriverValue = BigInt;
-    mapToDriverValue = String;
-    getSQLType() {
-      if (this.precision !== undefined && this.scale !== undefined) {
-        return `numeric(${this.precision}, ${this.scale})`;
-      } else if (this.precision === undefined) {
-        return "numeric";
-      } else {
-        return `numeric(${this.precision})`;
-      }
-    }
-  }
-  function numeric(a, b) {
-    const { name, config } = (0, import_utils.getColumnNameAndConfig)(a, b);
-    const mode = config?.mode;
-    return mode === "number" ? new PgNumericNumberBuilder(name, config?.precision, config?.scale) : mode === "bigint" ? new PgNumericBigIntBuilder(name, config?.precision, config?.scale) : new PgNumericBuilder(name, config?.precision, config?.scale);
-  }
-  var decimal = numeric;
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/point.cjs
-var require_point = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var point_exports = {};
-  __export(point_exports, {
-    PgPointObject: () => PgPointObject,
-    PgPointObjectBuilder: () => PgPointObjectBuilder,
-    PgPointTuple: () => PgPointTuple,
-    PgPointTupleBuilder: () => PgPointTupleBuilder,
-    point: () => point
-  });
-  module.exports = __toCommonJS(point_exports);
-  var import_entity = require_entity();
-  var import_utils = require_utils();
-  var import_common = require_common();
-
-  class PgPointTupleBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgPointTupleBuilder";
-    constructor(name) {
-      super(name, "array", "PgPointTuple");
-    }
-    build(table) {
-      return new PgPointTuple(table, this.config);
-    }
-  }
-
-  class PgPointTuple extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgPointTuple";
-    getSQLType() {
-      return "point";
-    }
-    mapFromDriverValue(value) {
-      if (typeof value === "string") {
-        const [x, y] = value.slice(1, -1).split(",");
-        return [Number.parseFloat(x), Number.parseFloat(y)];
-      }
-      return [value.x, value.y];
-    }
-    mapToDriverValue(value) {
-      return `(${value[0]},${value[1]})`;
-    }
-  }
-
-  class PgPointObjectBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgPointObjectBuilder";
-    constructor(name) {
-      super(name, "json", "PgPointObject");
-    }
-    build(table) {
-      return new PgPointObject(table, this.config);
-    }
-  }
-
-  class PgPointObject extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgPointObject";
-    getSQLType() {
-      return "point";
-    }
-    mapFromDriverValue(value) {
-      if (typeof value === "string") {
-        const [x, y] = value.slice(1, -1).split(",");
-        return { x: Number.parseFloat(x), y: Number.parseFloat(y) };
-      }
-      return value;
-    }
-    mapToDriverValue(value) {
-      return `(${value.x},${value.y})`;
-    }
-  }
-  function point(a, b) {
-    const { name, config } = (0, import_utils.getColumnNameAndConfig)(a, b);
-    if (!config?.mode || config.mode === "tuple") {
-      return new PgPointTupleBuilder(name);
-    }
-    return new PgPointObjectBuilder(name);
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/postgis_extension/utils.cjs
-var require_utils2 = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var utils_exports = {};
-  __export(utils_exports, {
-    parseEWKB: () => parseEWKB
-  });
-  module.exports = __toCommonJS(utils_exports);
-  function hexToBytes(hex) {
-    const bytes = [];
-    for (let c = 0;c < hex.length; c += 2) {
-      bytes.push(Number.parseInt(hex.slice(c, c + 2), 16));
-    }
-    return new Uint8Array(bytes);
-  }
-  function bytesToFloat64(bytes, offset) {
-    const buffer = new ArrayBuffer(8);
-    const view = new DataView(buffer);
-    for (let i = 0;i < 8; i++) {
-      view.setUint8(i, bytes[offset + i]);
-    }
-    return view.getFloat64(0, true);
-  }
-  function parseEWKB(hex) {
-    const bytes = hexToBytes(hex);
-    let offset = 0;
-    const byteOrder = bytes[offset];
-    offset += 1;
-    const view = new DataView(bytes.buffer);
-    const geomType = view.getUint32(offset, byteOrder === 1);
-    offset += 4;
-    let _srid;
-    if (geomType & 536870912) {
-      _srid = view.getUint32(offset, byteOrder === 1);
-      offset += 4;
-    }
-    if ((geomType & 65535) === 1) {
-      const x = bytesToFloat64(bytes, offset);
-      offset += 8;
-      const y = bytesToFloat64(bytes, offset);
-      offset += 8;
-      return [x, y];
-    }
-    throw new Error("Unsupported geometry type");
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/postgis_extension/geometry.cjs
-var require_geometry = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var geometry_exports = {};
-  __export(geometry_exports, {
-    PgGeometry: () => PgGeometry,
-    PgGeometryBuilder: () => PgGeometryBuilder,
-    PgGeometryObject: () => PgGeometryObject,
-    PgGeometryObjectBuilder: () => PgGeometryObjectBuilder,
-    geometry: () => geometry
-  });
-  module.exports = __toCommonJS(geometry_exports);
-  var import_entity = require_entity();
-  var import_utils = require_utils();
-  var import_common = require_common();
-  var import_utils2 = require_utils2();
-
-  class PgGeometryBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgGeometryBuilder";
-    constructor(name) {
-      super(name, "array", "PgGeometry");
-    }
-    build(table) {
-      return new PgGeometry(table, this.config);
-    }
-  }
-
-  class PgGeometry extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgGeometry";
-    getSQLType() {
-      return "geometry(point)";
-    }
-    mapFromDriverValue(value) {
-      return (0, import_utils2.parseEWKB)(value);
-    }
-    mapToDriverValue(value) {
-      return `point(${value[0]} ${value[1]})`;
-    }
-  }
-
-  class PgGeometryObjectBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgGeometryObjectBuilder";
-    constructor(name) {
-      super(name, "json", "PgGeometryObject");
-    }
-    build(table) {
-      return new PgGeometryObject(table, this.config);
-    }
-  }
-
-  class PgGeometryObject extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgGeometryObject";
-    getSQLType() {
-      return "geometry(point)";
-    }
-    mapFromDriverValue(value) {
-      const parsed = (0, import_utils2.parseEWKB)(value);
-      return { x: parsed[0], y: parsed[1] };
-    }
-    mapToDriverValue(value) {
-      return `point(${value.x} ${value.y})`;
-    }
-  }
-  function geometry(a, b) {
-    const { name, config } = (0, import_utils.getColumnNameAndConfig)(a, b);
-    if (!config?.mode || config.mode === "tuple") {
-      return new PgGeometryBuilder(name);
-    }
-    return new PgGeometryObjectBuilder(name);
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/real.cjs
-var require_real = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var real_exports = {};
-  __export(real_exports, {
-    PgReal: () => PgReal,
-    PgRealBuilder: () => PgRealBuilder,
-    real: () => real
-  });
-  module.exports = __toCommonJS(real_exports);
-  var import_entity = require_entity();
-  var import_common = require_common();
-
-  class PgRealBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgRealBuilder";
-    constructor(name, length) {
-      super(name, "number", "PgReal");
-      this.config.length = length;
-    }
-    build(table) {
-      return new PgReal(table, this.config);
-    }
-  }
-
-  class PgReal extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgReal";
-    constructor(table, config) {
-      super(table, config);
-    }
-    getSQLType() {
-      return "real";
-    }
-    mapFromDriverValue = (value) => {
-      if (typeof value === "string") {
-        return Number.parseFloat(value);
-      }
-      return value;
-    };
-  }
-  function real(name) {
-    return new PgRealBuilder(name ?? "");
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/serial.cjs
-var require_serial = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var serial_exports = {};
-  __export(serial_exports, {
-    PgSerial: () => PgSerial,
-    PgSerialBuilder: () => PgSerialBuilder,
-    serial: () => serial
-  });
-  module.exports = __toCommonJS(serial_exports);
-  var import_entity = require_entity();
-  var import_common = require_common();
-
-  class PgSerialBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgSerialBuilder";
-    constructor(name) {
-      super(name, "number", "PgSerial");
-      this.config.hasDefault = true;
-      this.config.notNull = true;
-    }
-    build(table) {
-      return new PgSerial(table, this.config);
-    }
-  }
-
-  class PgSerial extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgSerial";
-    getSQLType() {
-      return "serial";
-    }
-  }
-  function serial(name) {
-    return new PgSerialBuilder(name ?? "");
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/smallint.cjs
-var require_smallint = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var smallint_exports = {};
-  __export(smallint_exports, {
-    PgSmallInt: () => PgSmallInt,
-    PgSmallIntBuilder: () => PgSmallIntBuilder,
-    smallint: () => smallint
-  });
-  module.exports = __toCommonJS(smallint_exports);
-  var import_entity = require_entity();
-  var import_common = require_common();
-  var import_int_common = require_int_common();
-
-  class PgSmallIntBuilder extends import_int_common.PgIntColumnBaseBuilder {
-    static [import_entity.entityKind] = "PgSmallIntBuilder";
-    constructor(name) {
-      super(name, "number", "PgSmallInt");
-    }
-    build(table) {
-      return new PgSmallInt(table, this.config);
-    }
-  }
-
-  class PgSmallInt extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgSmallInt";
-    getSQLType() {
-      return "smallint";
-    }
-    mapFromDriverValue = (value) => {
-      if (typeof value === "string") {
-        return Number(value);
-      }
-      return value;
-    };
-  }
-  function smallint(name) {
-    return new PgSmallIntBuilder(name ?? "");
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/smallserial.cjs
-var require_smallserial = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var smallserial_exports = {};
-  __export(smallserial_exports, {
-    PgSmallSerial: () => PgSmallSerial,
-    PgSmallSerialBuilder: () => PgSmallSerialBuilder,
-    smallserial: () => smallserial
-  });
-  module.exports = __toCommonJS(smallserial_exports);
-  var import_entity = require_entity();
-  var import_common = require_common();
-
-  class PgSmallSerialBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgSmallSerialBuilder";
-    constructor(name) {
-      super(name, "number", "PgSmallSerial");
-      this.config.hasDefault = true;
-      this.config.notNull = true;
-    }
-    build(table) {
-      return new PgSmallSerial(table, this.config);
-    }
-  }
-
-  class PgSmallSerial extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgSmallSerial";
-    getSQLType() {
-      return "smallserial";
-    }
-  }
-  function smallserial(name) {
-    return new PgSmallSerialBuilder(name ?? "");
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/text.cjs
-var require_text = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var text_exports = {};
-  __export(text_exports, {
-    PgText: () => PgText,
-    PgTextBuilder: () => PgTextBuilder,
-    text: () => text
-  });
-  module.exports = __toCommonJS(text_exports);
-  var import_entity = require_entity();
-  var import_utils = require_utils();
-  var import_common = require_common();
-
-  class PgTextBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgTextBuilder";
-    constructor(name, config) {
-      super(name, "string", "PgText");
-      this.config.enumValues = config.enum;
-    }
-    build(table) {
-      return new PgText(table, this.config);
-    }
-  }
-
-  class PgText extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgText";
-    enumValues = this.config.enumValues;
-    getSQLType() {
-      return "text";
-    }
-  }
-  function text(a, b = {}) {
-    const { name, config } = (0, import_utils.getColumnNameAndConfig)(a, b);
-    return new PgTextBuilder(name, config);
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/time.cjs
-var require_time = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var time_exports = {};
-  __export(time_exports, {
-    PgTime: () => PgTime,
-    PgTimeBuilder: () => PgTimeBuilder,
-    time: () => time
-  });
-  module.exports = __toCommonJS(time_exports);
-  var import_entity = require_entity();
-  var import_utils = require_utils();
-  var import_common = require_common();
-  var import_date_common = require_date_common();
-
-  class PgTimeBuilder extends import_date_common.PgDateColumnBaseBuilder {
-    constructor(name, withTimezone, precision) {
-      super(name, "string", "PgTime");
-      this.withTimezone = withTimezone;
-      this.precision = precision;
-      this.config.withTimezone = withTimezone;
-      this.config.precision = precision;
-    }
-    static [import_entity.entityKind] = "PgTimeBuilder";
-    build(table) {
-      return new PgTime(table, this.config);
-    }
-  }
-
-  class PgTime extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgTime";
-    withTimezone;
-    precision;
-    constructor(table, config) {
-      super(table, config);
-      this.withTimezone = config.withTimezone;
-      this.precision = config.precision;
-    }
-    getSQLType() {
-      const precision = this.precision === undefined ? "" : `(${this.precision})`;
-      return `time${precision}${this.withTimezone ? " with time zone" : ""}`;
-    }
-  }
-  function time(a, b = {}) {
-    const { name, config } = (0, import_utils.getColumnNameAndConfig)(a, b);
-    return new PgTimeBuilder(name, config.withTimezone ?? false, config.precision);
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/timestamp.cjs
-var require_timestamp = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var timestamp_exports = {};
-  __export(timestamp_exports, {
-    PgTimestamp: () => PgTimestamp,
-    PgTimestampBuilder: () => PgTimestampBuilder,
-    PgTimestampString: () => PgTimestampString,
-    PgTimestampStringBuilder: () => PgTimestampStringBuilder,
-    timestamp: () => timestamp
-  });
-  module.exports = __toCommonJS(timestamp_exports);
-  var import_entity = require_entity();
-  var import_utils = require_utils();
-  var import_common = require_common();
-  var import_date_common = require_date_common();
-
-  class PgTimestampBuilder extends import_date_common.PgDateColumnBaseBuilder {
-    static [import_entity.entityKind] = "PgTimestampBuilder";
-    constructor(name, withTimezone, precision) {
-      super(name, "date", "PgTimestamp");
-      this.config.withTimezone = withTimezone;
-      this.config.precision = precision;
-    }
-    build(table) {
-      return new PgTimestamp(table, this.config);
-    }
-  }
-
-  class PgTimestamp extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgTimestamp";
-    withTimezone;
-    precision;
-    constructor(table, config) {
-      super(table, config);
-      this.withTimezone = config.withTimezone;
-      this.precision = config.precision;
-    }
-    getSQLType() {
-      const precision = this.precision === undefined ? "" : ` (${this.precision})`;
-      return `timestamp${precision}${this.withTimezone ? " with time zone" : ""}`;
-    }
-    mapFromDriverValue(value) {
-      if (typeof value === "string")
-        return new Date(this.withTimezone ? value : value + "+0000");
-      return value;
-    }
-    mapToDriverValue = (value) => {
-      return value.toISOString();
-    };
-  }
-
-  class PgTimestampStringBuilder extends import_date_common.PgDateColumnBaseBuilder {
-    static [import_entity.entityKind] = "PgTimestampStringBuilder";
-    constructor(name, withTimezone, precision) {
-      super(name, "string", "PgTimestampString");
-      this.config.withTimezone = withTimezone;
-      this.config.precision = precision;
-    }
-    build(table) {
-      return new PgTimestampString(table, this.config);
-    }
-  }
-
-  class PgTimestampString extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgTimestampString";
-    withTimezone;
-    precision;
-    constructor(table, config) {
-      super(table, config);
-      this.withTimezone = config.withTimezone;
-      this.precision = config.precision;
-    }
-    getSQLType() {
-      const precision = this.precision === undefined ? "" : `(${this.precision})`;
-      return `timestamp${precision}${this.withTimezone ? " with time zone" : ""}`;
-    }
-    mapFromDriverValue(value) {
-      if (typeof value === "string")
-        return value;
-      const shortened = value.toISOString().slice(0, -1).replace("T", " ");
-      if (this.withTimezone) {
-        const offset = value.getTimezoneOffset();
-        const sign = offset <= 0 ? "+" : "-";
-        return `${shortened}${sign}${Math.floor(Math.abs(offset) / 60).toString().padStart(2, "0")}`;
-      }
-      return shortened;
-    }
-  }
-  function timestamp(a, b = {}) {
-    const { name, config } = (0, import_utils.getColumnNameAndConfig)(a, b);
-    if (config?.mode === "string") {
-      return new PgTimestampStringBuilder(name, config.withTimezone ?? false, config.precision);
-    }
-    return new PgTimestampBuilder(name, config?.withTimezone ?? false, config?.precision);
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/uuid.cjs
-var require_uuid = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var uuid_exports = {};
-  __export(uuid_exports, {
-    PgUUID: () => PgUUID,
-    PgUUIDBuilder: () => PgUUIDBuilder,
-    uuid: () => uuid
-  });
-  module.exports = __toCommonJS(uuid_exports);
-  var import_entity = require_entity();
-  var import_sql = require_sql();
-  var import_common = require_common();
-
-  class PgUUIDBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgUUIDBuilder";
-    constructor(name) {
-      super(name, "string", "PgUUID");
-    }
-    defaultRandom() {
-      return this.default(import_sql.sql`gen_random_uuid()`);
-    }
-    build(table) {
-      return new PgUUID(table, this.config);
-    }
-  }
-
-  class PgUUID extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgUUID";
-    getSQLType() {
-      return "uuid";
-    }
-  }
-  function uuid(name) {
-    return new PgUUIDBuilder(name ?? "");
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/varchar.cjs
-var require_varchar = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var varchar_exports = {};
-  __export(varchar_exports, {
-    PgVarchar: () => PgVarchar,
-    PgVarcharBuilder: () => PgVarcharBuilder,
-    varchar: () => varchar
-  });
-  module.exports = __toCommonJS(varchar_exports);
-  var import_entity = require_entity();
-  var import_utils = require_utils();
-  var import_common = require_common();
-
-  class PgVarcharBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgVarcharBuilder";
-    constructor(name, config) {
-      super(name, "string", "PgVarchar");
-      this.config.length = config.length;
-      this.config.enumValues = config.enum;
-    }
-    build(table) {
-      return new PgVarchar(table, this.config);
-    }
-  }
-
-  class PgVarchar extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgVarchar";
-    length = this.config.length;
-    enumValues = this.config.enumValues;
-    getSQLType() {
-      return this.length === undefined ? `varchar` : `varchar(${this.length})`;
-    }
-  }
-  function varchar(a, b = {}) {
-    const { name, config } = (0, import_utils.getColumnNameAndConfig)(a, b);
-    return new PgVarcharBuilder(name, config);
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/vector_extension/bit.cjs
-var require_bit = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var bit_exports = {};
-  __export(bit_exports, {
-    PgBinaryVector: () => PgBinaryVector,
-    PgBinaryVectorBuilder: () => PgBinaryVectorBuilder,
-    bit: () => bit
-  });
-  module.exports = __toCommonJS(bit_exports);
-  var import_entity = require_entity();
-  var import_utils = require_utils();
-  var import_common = require_common();
-
-  class PgBinaryVectorBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgBinaryVectorBuilder";
-    constructor(name, config) {
-      super(name, "string", "PgBinaryVector");
-      this.config.dimensions = config.dimensions;
-    }
-    build(table) {
-      return new PgBinaryVector(table, this.config);
-    }
-  }
-
-  class PgBinaryVector extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgBinaryVector";
-    dimensions = this.config.dimensions;
-    getSQLType() {
-      return `bit(${this.dimensions})`;
-    }
-  }
-  function bit(a, b) {
-    const { name, config } = (0, import_utils.getColumnNameAndConfig)(a, b);
-    return new PgBinaryVectorBuilder(name, config);
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/vector_extension/halfvec.cjs
-var require_halfvec = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var halfvec_exports = {};
-  __export(halfvec_exports, {
-    PgHalfVector: () => PgHalfVector,
-    PgHalfVectorBuilder: () => PgHalfVectorBuilder,
-    halfvec: () => halfvec
-  });
-  module.exports = __toCommonJS(halfvec_exports);
-  var import_entity = require_entity();
-  var import_utils = require_utils();
-  var import_common = require_common();
-
-  class PgHalfVectorBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgHalfVectorBuilder";
-    constructor(name, config) {
-      super(name, "array", "PgHalfVector");
-      this.config.dimensions = config.dimensions;
-    }
-    build(table) {
-      return new PgHalfVector(table, this.config);
-    }
-  }
-
-  class PgHalfVector extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgHalfVector";
-    dimensions = this.config.dimensions;
-    getSQLType() {
-      return `halfvec(${this.dimensions})`;
-    }
-    mapToDriverValue(value) {
-      return JSON.stringify(value);
-    }
-    mapFromDriverValue(value) {
-      return value.slice(1, -1).split(",").map((v) => Number.parseFloat(v));
-    }
-  }
-  function halfvec(a, b) {
-    const { name, config } = (0, import_utils.getColumnNameAndConfig)(a, b);
-    return new PgHalfVectorBuilder(name, config);
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/vector_extension/sparsevec.cjs
-var require_sparsevec = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var sparsevec_exports = {};
-  __export(sparsevec_exports, {
-    PgSparseVector: () => PgSparseVector,
-    PgSparseVectorBuilder: () => PgSparseVectorBuilder,
-    sparsevec: () => sparsevec
-  });
-  module.exports = __toCommonJS(sparsevec_exports);
-  var import_entity = require_entity();
-  var import_utils = require_utils();
-  var import_common = require_common();
-
-  class PgSparseVectorBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgSparseVectorBuilder";
-    constructor(name, config) {
-      super(name, "string", "PgSparseVector");
-      this.config.dimensions = config.dimensions;
-    }
-    build(table) {
-      return new PgSparseVector(table, this.config);
-    }
-  }
-
-  class PgSparseVector extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgSparseVector";
-    dimensions = this.config.dimensions;
-    getSQLType() {
-      return `sparsevec(${this.dimensions})`;
-    }
-  }
-  function sparsevec(a, b) {
-    const { name, config } = (0, import_utils.getColumnNameAndConfig)(a, b);
-    return new PgSparseVectorBuilder(name, config);
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/vector_extension/vector.cjs
-var require_vector = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var vector_exports = {};
-  __export(vector_exports, {
-    PgVector: () => PgVector,
-    PgVectorBuilder: () => PgVectorBuilder,
-    vector: () => vector
-  });
-  module.exports = __toCommonJS(vector_exports);
-  var import_entity = require_entity();
-  var import_utils = require_utils();
-  var import_common = require_common();
-
-  class PgVectorBuilder extends import_common.PgColumnBuilder {
-    static [import_entity.entityKind] = "PgVectorBuilder";
-    constructor(name, config) {
-      super(name, "array", "PgVector");
-      this.config.dimensions = config.dimensions;
-    }
-    build(table) {
-      return new PgVector(table, this.config);
-    }
-  }
-
-  class PgVector extends import_common.PgColumn {
-    static [import_entity.entityKind] = "PgVector";
-    dimensions = this.config.dimensions;
-    getSQLType() {
-      return `vector(${this.dimensions})`;
-    }
-    mapToDriverValue(value) {
-      return JSON.stringify(value);
-    }
-    mapFromDriverValue(value) {
-      return value.slice(1, -1).split(",").map((v) => Number.parseFloat(v));
-    }
-  }
-  function vector(a, b) {
-    const { name, config } = (0, import_utils.getColumnNameAndConfig)(a, b);
-    return new PgVectorBuilder(name, config);
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/all.cjs
-var require_all = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var all_exports = {};
-  __export(all_exports, {
-    getPgColumnBuilders: () => getPgColumnBuilders
-  });
-  module.exports = __toCommonJS(all_exports);
-  var import_bigint = require_bigint();
-  var import_bigserial = require_bigserial();
-  var import_boolean = require_boolean();
-  var import_char = require_char();
-  var import_cidr = require_cidr();
-  var import_custom = require_custom();
-  var import_date = require_date();
-  var import_double_precision = require_double_precision();
-  var import_inet = require_inet();
-  var import_integer = require_integer();
-  var import_interval = require_interval();
-  var import_json = require_json();
-  var import_jsonb = require_jsonb();
-  var import_line = require_line();
-  var import_macaddr = require_macaddr();
-  var import_macaddr8 = require_macaddr8();
-  var import_numeric = require_numeric();
-  var import_point = require_point();
-  var import_geometry = require_geometry();
-  var import_real = require_real();
-  var import_serial = require_serial();
-  var import_smallint = require_smallint();
-  var import_smallserial = require_smallserial();
-  var import_text = require_text();
-  var import_time = require_time();
-  var import_timestamp = require_timestamp();
-  var import_uuid = require_uuid();
-  var import_varchar = require_varchar();
-  var import_bit = require_bit();
-  var import_halfvec = require_halfvec();
-  var import_sparsevec = require_sparsevec();
-  var import_vector = require_vector();
-  function getPgColumnBuilders() {
-    return {
-      bigint: import_bigint.bigint,
-      bigserial: import_bigserial.bigserial,
-      boolean: import_boolean.boolean,
-      char: import_char.char,
-      cidr: import_cidr.cidr,
-      customType: import_custom.customType,
-      date: import_date.date,
-      doublePrecision: import_double_precision.doublePrecision,
-      inet: import_inet.inet,
-      integer: import_integer.integer,
-      interval: import_interval.interval,
-      json: import_json.json,
-      jsonb: import_jsonb.jsonb,
-      line: import_line.line,
-      macaddr: import_macaddr.macaddr,
-      macaddr8: import_macaddr8.macaddr8,
-      numeric: import_numeric.numeric,
-      point: import_point.point,
-      geometry: import_geometry.geometry,
-      real: import_real.real,
-      serial: import_serial.serial,
-      smallint: import_smallint.smallint,
-      smallserial: import_smallserial.smallserial,
-      text: import_text.text,
-      time: import_time.time,
-      timestamp: import_timestamp.timestamp,
-      uuid: import_uuid.uuid,
-      varchar: import_varchar.varchar,
-      bit: import_bit.bit,
-      halfvec: import_halfvec.halfvec,
-      sparsevec: import_sparsevec.sparsevec,
-      vector: import_vector.vector
-    };
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/table.cjs
-var require_table2 = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var table_exports = {};
-  __export(table_exports, {
-    EnableRLS: () => EnableRLS,
-    InlineForeignKeys: () => InlineForeignKeys,
-    PgTable: () => PgTable,
-    pgTable: () => pgTable,
-    pgTableCreator: () => pgTableCreator,
-    pgTableWithSchema: () => pgTableWithSchema
-  });
-  module.exports = __toCommonJS(table_exports);
-  var import_entity = require_entity();
-  var import_table = require_table();
-  var import_all = require_all();
-  var InlineForeignKeys = Symbol.for("drizzle:PgInlineForeignKeys");
-  var EnableRLS = Symbol.for("drizzle:EnableRLS");
-
-  class PgTable extends import_table.Table {
-    static [import_entity.entityKind] = "PgTable";
-    static Symbol = Object.assign({}, import_table.Table.Symbol, {
-      InlineForeignKeys,
-      EnableRLS
-    });
-    [InlineForeignKeys] = [];
-    [EnableRLS] = false;
-    [import_table.Table.Symbol.ExtraConfigBuilder] = undefined;
-    [import_table.Table.Symbol.ExtraConfigColumns] = {};
-  }
-  function pgTableWithSchema(name, columns, extraConfig, schema, baseName = name) {
-    const rawTable = new PgTable(name, schema, baseName);
-    const parsedColumns = typeof columns === "function" ? columns((0, import_all.getPgColumnBuilders)()) : columns;
-    const builtColumns = Object.fromEntries(Object.entries(parsedColumns).map(([name2, colBuilderBase]) => {
-      const colBuilder = colBuilderBase;
-      colBuilder.setName(name2);
-      const column = colBuilder.build(rawTable);
-      rawTable[InlineForeignKeys].push(...colBuilder.buildForeignKeys(column, rawTable));
-      return [name2, column];
-    }));
-    const builtColumnsForExtraConfig = Object.fromEntries(Object.entries(parsedColumns).map(([name2, colBuilderBase]) => {
-      const colBuilder = colBuilderBase;
-      colBuilder.setName(name2);
-      const column = colBuilder.buildExtraConfigColumn(rawTable);
-      return [name2, column];
-    }));
-    const table = Object.assign(rawTable, builtColumns);
-    table[import_table.Table.Symbol.Columns] = builtColumns;
-    table[import_table.Table.Symbol.ExtraConfigColumns] = builtColumnsForExtraConfig;
-    if (extraConfig) {
-      table[PgTable.Symbol.ExtraConfigBuilder] = extraConfig;
-    }
-    return Object.assign(table, {
-      enableRLS: () => {
-        table[PgTable.Symbol.EnableRLS] = true;
-        return table;
-      }
-    });
-  }
-  var pgTable = (name, columns, extraConfig) => {
-    return pgTableWithSchema(name, columns, extraConfig, undefined);
-  };
-  function pgTableCreator(customizeTableName) {
-    return (name, columns, extraConfig) => {
-      return pgTableWithSchema(customizeTableName(name), columns, extraConfig, undefined, name);
-    };
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/primary-keys.cjs
-var require_primary_keys = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var primary_keys_exports = {};
-  __export(primary_keys_exports, {
-    PrimaryKey: () => PrimaryKey,
-    PrimaryKeyBuilder: () => PrimaryKeyBuilder,
-    primaryKey: () => primaryKey
-  });
-  module.exports = __toCommonJS(primary_keys_exports);
-  var import_entity = require_entity();
-  var import_table = require_table2();
-  function primaryKey(...config) {
-    if (config[0].columns) {
-      return new PrimaryKeyBuilder(config[0].columns, config[0].name);
-    }
-    return new PrimaryKeyBuilder(config);
-  }
-
-  class PrimaryKeyBuilder {
-    static [import_entity.entityKind] = "PgPrimaryKeyBuilder";
-    columns;
-    name;
-    constructor(columns, name) {
-      this.columns = columns;
-      this.name = name;
-    }
-    build(table) {
-      return new PrimaryKey(table, this.columns, this.name);
-    }
-  }
-
-  class PrimaryKey {
-    constructor(table, columns, name) {
-      this.table = table;
-      this.columns = columns;
-      this.name = name;
-    }
-    static [import_entity.entityKind] = "PgPrimaryKey";
-    columns;
-    name;
-    getName() {
-      return this.name ?? `${this.table[import_table.PgTable.Symbol.Name]}_${this.columns.map((column) => column.name).join("_")}_pk`;
-    }
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sql/expressions/conditions.cjs
-var require_conditions = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var conditions_exports = {};
-  __export(conditions_exports, {
-    and: () => and,
-    arrayContained: () => arrayContained,
-    arrayContains: () => arrayContains,
-    arrayOverlaps: () => arrayOverlaps,
-    between: () => between,
-    bindIfParam: () => bindIfParam,
-    eq: () => eq,
-    exists: () => exists,
-    gt: () => gt,
-    gte: () => gte,
-    ilike: () => ilike,
-    inArray: () => inArray,
-    isNotNull: () => isNotNull,
-    isNull: () => isNull,
-    like: () => like,
-    lt: () => lt,
-    lte: () => lte,
-    ne: () => ne,
-    not: () => not,
-    notBetween: () => notBetween,
-    notExists: () => notExists,
-    notIlike: () => notIlike,
-    notInArray: () => notInArray,
-    notLike: () => notLike,
-    or: () => or
-  });
-  module.exports = __toCommonJS(conditions_exports);
-  var import_column = require_column();
-  var import_entity = require_entity();
-  var import_table = require_table();
-  var import_sql = require_sql();
-  function bindIfParam(value, column) {
-    if ((0, import_sql.isDriverValueEncoder)(column) && !(0, import_sql.isSQLWrapper)(value) && !(0, import_entity.is)(value, import_sql.Param) && !(0, import_entity.is)(value, import_sql.Placeholder) && !(0, import_entity.is)(value, import_column.Column) && !(0, import_entity.is)(value, import_table.Table) && !(0, import_entity.is)(value, import_sql.View)) {
-      return new import_sql.Param(value, column);
-    }
-    return value;
-  }
-  var eq = (left, right) => {
-    return import_sql.sql`${left} = ${bindIfParam(right, left)}`;
-  };
-  var ne = (left, right) => {
-    return import_sql.sql`${left} <> ${bindIfParam(right, left)}`;
-  };
-  function and(...unfilteredConditions) {
-    const conditions = unfilteredConditions.filter((c) => c !== undefined);
-    if (conditions.length === 0) {
-      return;
-    }
-    if (conditions.length === 1) {
-      return new import_sql.SQL(conditions);
-    }
-    return new import_sql.SQL([
-      new import_sql.StringChunk("("),
-      import_sql.sql.join(conditions, new import_sql.StringChunk(" and ")),
-      new import_sql.StringChunk(")")
-    ]);
-  }
-  function or(...unfilteredConditions) {
-    const conditions = unfilteredConditions.filter((c) => c !== undefined);
-    if (conditions.length === 0) {
-      return;
-    }
-    if (conditions.length === 1) {
-      return new import_sql.SQL(conditions);
-    }
-    return new import_sql.SQL([
-      new import_sql.StringChunk("("),
-      import_sql.sql.join(conditions, new import_sql.StringChunk(" or ")),
-      new import_sql.StringChunk(")")
-    ]);
-  }
-  function not(condition) {
-    return import_sql.sql`not ${condition}`;
-  }
-  var gt = (left, right) => {
-    return import_sql.sql`${left} > ${bindIfParam(right, left)}`;
-  };
-  var gte = (left, right) => {
-    return import_sql.sql`${left} >= ${bindIfParam(right, left)}`;
-  };
-  var lt = (left, right) => {
-    return import_sql.sql`${left} < ${bindIfParam(right, left)}`;
-  };
-  var lte = (left, right) => {
-    return import_sql.sql`${left} <= ${bindIfParam(right, left)}`;
-  };
-  function inArray(column, values) {
-    if (Array.isArray(values)) {
-      if (values.length === 0) {
-        return import_sql.sql`false`;
-      }
-      return import_sql.sql`${column} in ${values.map((v) => bindIfParam(v, column))}`;
-    }
-    return import_sql.sql`${column} in ${bindIfParam(values, column)}`;
-  }
-  function notInArray(column, values) {
-    if (Array.isArray(values)) {
-      if (values.length === 0) {
-        return import_sql.sql`true`;
-      }
-      return import_sql.sql`${column} not in ${values.map((v) => bindIfParam(v, column))}`;
-    }
-    return import_sql.sql`${column} not in ${bindIfParam(values, column)}`;
-  }
-  function isNull(value) {
-    return import_sql.sql`${value} is null`;
-  }
-  function isNotNull(value) {
-    return import_sql.sql`${value} is not null`;
-  }
-  function exists(subquery) {
-    return import_sql.sql`exists ${subquery}`;
-  }
-  function notExists(subquery) {
-    return import_sql.sql`not exists ${subquery}`;
-  }
-  function between(column, min, max) {
-    return import_sql.sql`${column} between ${bindIfParam(min, column)} and ${bindIfParam(max, column)}`;
-  }
-  function notBetween(column, min, max) {
-    return import_sql.sql`${column} not between ${bindIfParam(min, column)} and ${bindIfParam(max, column)}`;
-  }
-  function like(column, value) {
-    return import_sql.sql`${column} like ${value}`;
-  }
-  function notLike(column, value) {
-    return import_sql.sql`${column} not like ${value}`;
-  }
-  function ilike(column, value) {
-    return import_sql.sql`${column} ilike ${value}`;
-  }
-  function notIlike(column, value) {
-    return import_sql.sql`${column} not ilike ${value}`;
-  }
-  function arrayContains(column, values) {
-    if (Array.isArray(values)) {
-      if (values.length === 0) {
-        throw new Error("arrayContains requires at least one value");
-      }
-      const array = import_sql.sql`${bindIfParam(values, column)}`;
-      return import_sql.sql`${column} @> ${array}`;
-    }
-    return import_sql.sql`${column} @> ${bindIfParam(values, column)}`;
-  }
-  function arrayContained(column, values) {
-    if (Array.isArray(values)) {
-      if (values.length === 0) {
-        throw new Error("arrayContained requires at least one value");
-      }
-      const array = import_sql.sql`${bindIfParam(values, column)}`;
-      return import_sql.sql`${column} <@ ${array}`;
-    }
-    return import_sql.sql`${column} <@ ${bindIfParam(values, column)}`;
-  }
-  function arrayOverlaps(column, values) {
-    if (Array.isArray(values)) {
-      if (values.length === 0) {
-        throw new Error("arrayOverlaps requires at least one value");
-      }
-      const array = import_sql.sql`${bindIfParam(values, column)}`;
-      return import_sql.sql`${column} && ${array}`;
-    }
-    return import_sql.sql`${column} && ${bindIfParam(values, column)}`;
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sql/expressions/select.cjs
-var require_select = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc2) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc2 = __getOwnPropDesc(from, key)) || desc2.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var select_exports = {};
-  __export(select_exports, {
-    asc: () => asc,
-    desc: () => desc
-  });
-  module.exports = __toCommonJS(select_exports);
-  var import_sql = require_sql();
-  function asc(column) {
-    return import_sql.sql`${column} asc`;
-  }
-  function desc(column) {
-    return import_sql.sql`${column} desc`;
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sql/expressions/index.cjs
-var require_expressions = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __reExport = (target, mod, secondTarget) => (__copyProps(target, mod, "default"), secondTarget && __copyProps(secondTarget, mod, "default"));
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var expressions_exports = {};
-  module.exports = __toCommonJS(expressions_exports);
-  __reExport(expressions_exports, require_conditions(), module.exports);
-  __reExport(expressions_exports, require_select(), module.exports);
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/relations.cjs
-var require_relations = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc2) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc2 = __getOwnPropDesc(from, key)) || desc2.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var relations_exports = {};
-  __export(relations_exports, {
-    Many: () => Many,
-    One: () => One,
-    Relation: () => Relation,
-    Relations: () => Relations,
-    createMany: () => createMany,
-    createOne: () => createOne,
-    createTableRelationsHelpers: () => createTableRelationsHelpers,
-    extractTablesRelationalConfig: () => extractTablesRelationalConfig,
-    getOperators: () => getOperators,
-    getOrderByOperators: () => getOrderByOperators,
-    mapRelationalRow: () => mapRelationalRow,
-    normalizeRelation: () => normalizeRelation,
-    relations: () => relations
-  });
-  module.exports = __toCommonJS(relations_exports);
-  var import_table = require_table();
-  var import_column = require_column();
-  var import_entity = require_entity();
-  var import_primary_keys = require_primary_keys();
-  var import_expressions = require_expressions();
-  var import_sql = require_sql();
-
-  class Relation {
-    constructor(sourceTable, referencedTable, relationName) {
-      this.sourceTable = sourceTable;
-      this.referencedTable = referencedTable;
-      this.relationName = relationName;
-      this.referencedTableName = referencedTable[import_table.Table.Symbol.Name];
-    }
-    static [import_entity.entityKind] = "Relation";
-    referencedTableName;
-    fieldName;
-  }
-
-  class Relations {
-    constructor(table, config) {
-      this.table = table;
-      this.config = config;
-    }
-    static [import_entity.entityKind] = "Relations";
-  }
-
-  class One extends Relation {
-    constructor(sourceTable, referencedTable, config, isNullable) {
-      super(sourceTable, referencedTable, config?.relationName);
-      this.config = config;
-      this.isNullable = isNullable;
-    }
-    static [import_entity.entityKind] = "One";
-    withFieldName(fieldName) {
-      const relation = new One(this.sourceTable, this.referencedTable, this.config, this.isNullable);
-      relation.fieldName = fieldName;
-      return relation;
-    }
-  }
-
-  class Many extends Relation {
-    constructor(sourceTable, referencedTable, config) {
-      super(sourceTable, referencedTable, config?.relationName);
-      this.config = config;
-    }
-    static [import_entity.entityKind] = "Many";
-    withFieldName(fieldName) {
-      const relation = new Many(this.sourceTable, this.referencedTable, this.config);
-      relation.fieldName = fieldName;
-      return relation;
-    }
-  }
-  function getOperators() {
-    return {
-      and: import_expressions.and,
-      between: import_expressions.between,
-      eq: import_expressions.eq,
-      exists: import_expressions.exists,
-      gt: import_expressions.gt,
-      gte: import_expressions.gte,
-      ilike: import_expressions.ilike,
-      inArray: import_expressions.inArray,
-      isNull: import_expressions.isNull,
-      isNotNull: import_expressions.isNotNull,
-      like: import_expressions.like,
-      lt: import_expressions.lt,
-      lte: import_expressions.lte,
-      ne: import_expressions.ne,
-      not: import_expressions.not,
-      notBetween: import_expressions.notBetween,
-      notExists: import_expressions.notExists,
-      notLike: import_expressions.notLike,
-      notIlike: import_expressions.notIlike,
-      notInArray: import_expressions.notInArray,
-      or: import_expressions.or,
-      sql: import_sql.sql
-    };
-  }
-  function getOrderByOperators() {
-    return {
-      sql: import_sql.sql,
-      asc: import_expressions.asc,
-      desc: import_expressions.desc
-    };
-  }
-  function extractTablesRelationalConfig(schema, configHelpers) {
-    if (Object.keys(schema).length === 1 && "default" in schema && !(0, import_entity.is)(schema["default"], import_table.Table)) {
-      schema = schema["default"];
-    }
-    const tableNamesMap = {};
-    const relationsBuffer = {};
-    const tablesConfig = {};
-    for (const [key, value] of Object.entries(schema)) {
-      if ((0, import_entity.is)(value, import_table.Table)) {
-        const dbName = (0, import_table.getTableUniqueName)(value);
-        const bufferedRelations = relationsBuffer[dbName];
-        tableNamesMap[dbName] = key;
-        tablesConfig[key] = {
-          tsName: key,
-          dbName: value[import_table.Table.Symbol.Name],
-          schema: value[import_table.Table.Symbol.Schema],
-          columns: value[import_table.Table.Symbol.Columns],
-          relations: bufferedRelations?.relations ?? {},
-          primaryKey: bufferedRelations?.primaryKey ?? []
-        };
-        for (const column of Object.values(value[import_table.Table.Symbol.Columns])) {
-          if (column.primary) {
-            tablesConfig[key].primaryKey.push(column);
-          }
-        }
-        const extraConfig = value[import_table.Table.Symbol.ExtraConfigBuilder]?.(value[import_table.Table.Symbol.ExtraConfigColumns]);
-        if (extraConfig) {
-          for (const configEntry of Object.values(extraConfig)) {
-            if ((0, import_entity.is)(configEntry, import_primary_keys.PrimaryKeyBuilder)) {
-              tablesConfig[key].primaryKey.push(...configEntry.columns);
-            }
-          }
-        }
-      } else if ((0, import_entity.is)(value, Relations)) {
-        const dbName = (0, import_table.getTableUniqueName)(value.table);
-        const tableName = tableNamesMap[dbName];
-        const relations2 = value.config(configHelpers(value.table));
-        let primaryKey;
-        for (const [relationName, relation] of Object.entries(relations2)) {
-          if (tableName) {
-            const tableConfig = tablesConfig[tableName];
-            tableConfig.relations[relationName] = relation;
-            if (primaryKey) {
-              tableConfig.primaryKey.push(...primaryKey);
-            }
-          } else {
-            if (!(dbName in relationsBuffer)) {
-              relationsBuffer[dbName] = {
-                relations: {},
-                primaryKey
-              };
-            }
-            relationsBuffer[dbName].relations[relationName] = relation;
-          }
-        }
-      }
-    }
-    return { tables: tablesConfig, tableNamesMap };
-  }
-  function relations(table, relations2) {
-    return new Relations(table, (helpers) => Object.fromEntries(Object.entries(relations2(helpers)).map(([key, value]) => [
-      key,
-      value.withFieldName(key)
-    ])));
-  }
-  function createOne(sourceTable) {
-    return function one(table, config) {
-      return new One(sourceTable, table, config, config?.fields.reduce((res, f) => res && f.notNull, true) ?? false);
-    };
-  }
-  function createMany(sourceTable) {
-    return function many(referencedTable, config) {
-      return new Many(sourceTable, referencedTable, config);
-    };
-  }
-  function normalizeRelation(schema, tableNamesMap, relation) {
-    if ((0, import_entity.is)(relation, One) && relation.config) {
-      return {
-        fields: relation.config.fields,
-        references: relation.config.references
-      };
-    }
-    const referencedTableTsName = tableNamesMap[(0, import_table.getTableUniqueName)(relation.referencedTable)];
-    if (!referencedTableTsName) {
-      throw new Error(`Table "${relation.referencedTable[import_table.Table.Symbol.Name]}" not found in schema`);
-    }
-    const referencedTableConfig = schema[referencedTableTsName];
-    if (!referencedTableConfig) {
-      throw new Error(`Table "${referencedTableTsName}" not found in schema`);
-    }
-    const sourceTable = relation.sourceTable;
-    const sourceTableTsName = tableNamesMap[(0, import_table.getTableUniqueName)(sourceTable)];
-    if (!sourceTableTsName) {
-      throw new Error(`Table "${sourceTable[import_table.Table.Symbol.Name]}" not found in schema`);
-    }
-    const reverseRelations = [];
-    for (const referencedTableRelation of Object.values(referencedTableConfig.relations)) {
-      if (relation.relationName && relation !== referencedTableRelation && referencedTableRelation.relationName === relation.relationName || !relation.relationName && referencedTableRelation.referencedTable === relation.sourceTable) {
-        reverseRelations.push(referencedTableRelation);
-      }
-    }
-    if (reverseRelations.length > 1) {
-      throw relation.relationName ? new Error(`There are multiple relations with name "${relation.relationName}" in table "${referencedTableTsName}"`) : new Error(`There are multiple relations between "${referencedTableTsName}" and "${relation.sourceTable[import_table.Table.Symbol.Name]}". Please specify relation name`);
-    }
-    if (reverseRelations[0] && (0, import_entity.is)(reverseRelations[0], One) && reverseRelations[0].config) {
-      return {
-        fields: reverseRelations[0].config.references,
-        references: reverseRelations[0].config.fields
-      };
-    }
-    throw new Error(`There is not enough information to infer relation "${sourceTableTsName}.${relation.fieldName}"`);
-  }
-  function createTableRelationsHelpers(sourceTable) {
-    return {
-      one: createOne(sourceTable),
-      many: createMany(sourceTable)
-    };
-  }
-  function mapRelationalRow(tablesConfig, tableConfig, row, buildQueryResultSelection, mapColumnValue = (value) => value) {
-    const result = {};
-    for (const [
-      selectionItemIndex,
-      selectionItem
-    ] of buildQueryResultSelection.entries()) {
-      if (selectionItem.isJson) {
-        const relation = tableConfig.relations[selectionItem.tsKey];
-        const rawSubRows = row[selectionItemIndex];
-        const subRows = typeof rawSubRows === "string" ? JSON.parse(rawSubRows) : rawSubRows;
-        result[selectionItem.tsKey] = (0, import_entity.is)(relation, One) ? subRows && mapRelationalRow(tablesConfig, tablesConfig[selectionItem.relationTableTsKey], subRows, selectionItem.selection, mapColumnValue) : subRows.map((subRow) => mapRelationalRow(tablesConfig, tablesConfig[selectionItem.relationTableTsKey], subRow, selectionItem.selection, mapColumnValue));
-      } else {
-        const value = mapColumnValue(row[selectionItemIndex]);
-        const field = selectionItem.field;
-        let decoder;
-        if ((0, import_entity.is)(field, import_column.Column)) {
-          decoder = field;
-        } else if ((0, import_entity.is)(field, import_sql.SQL)) {
-          decoder = field.decoder;
-        } else {
-          decoder = field.sql.decoder;
-        }
-        result[selectionItem.tsKey] = value === null ? null : decoder.mapFromDriverValue(value);
-      }
-    }
-    return result;
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sql/functions/aggregate.cjs
-var require_aggregate = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var aggregate_exports = {};
-  __export(aggregate_exports, {
-    avg: () => avg,
-    avgDistinct: () => avgDistinct,
-    count: () => count,
-    countDistinct: () => countDistinct,
-    max: () => max,
-    min: () => min,
-    sum: () => sum,
-    sumDistinct: () => sumDistinct
-  });
-  module.exports = __toCommonJS(aggregate_exports);
-  var import_column = require_column();
-  var import_entity = require_entity();
-  var import_sql = require_sql();
-  function count(expression) {
-    return import_sql.sql`count(${expression || import_sql.sql.raw("*")})`.mapWith(Number);
-  }
-  function countDistinct(expression) {
-    return import_sql.sql`count(distinct ${expression})`.mapWith(Number);
-  }
-  function avg(expression) {
-    return import_sql.sql`avg(${expression})`.mapWith(String);
-  }
-  function avgDistinct(expression) {
-    return import_sql.sql`avg(distinct ${expression})`.mapWith(String);
-  }
-  function sum(expression) {
-    return import_sql.sql`sum(${expression})`.mapWith(String);
-  }
-  function sumDistinct(expression) {
-    return import_sql.sql`sum(distinct ${expression})`.mapWith(String);
-  }
-  function max(expression) {
-    return import_sql.sql`max(${expression})`.mapWith((0, import_entity.is)(expression, import_column.Column) ? expression : String);
-  }
-  function min(expression) {
-    return import_sql.sql`min(${expression})`.mapWith((0, import_entity.is)(expression, import_column.Column) ? expression : String);
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sql/functions/vector.cjs
-var require_vector2 = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var vector_exports = {};
-  __export(vector_exports, {
-    cosineDistance: () => cosineDistance,
-    hammingDistance: () => hammingDistance,
-    innerProduct: () => innerProduct,
-    jaccardDistance: () => jaccardDistance,
-    l1Distance: () => l1Distance,
-    l2Distance: () => l2Distance
-  });
-  module.exports = __toCommonJS(vector_exports);
-  var import_sql = require_sql();
-  function toSql(value) {
-    return JSON.stringify(value);
-  }
-  function l2Distance(column, value) {
-    if (Array.isArray(value)) {
-      return import_sql.sql`${column} <-> ${toSql(value)}`;
-    }
-    return import_sql.sql`${column} <-> ${value}`;
-  }
-  function l1Distance(column, value) {
-    if (Array.isArray(value)) {
-      return import_sql.sql`${column} <+> ${toSql(value)}`;
-    }
-    return import_sql.sql`${column} <+> ${value}`;
-  }
-  function innerProduct(column, value) {
-    if (Array.isArray(value)) {
-      return import_sql.sql`${column} <#> ${toSql(value)}`;
-    }
-    return import_sql.sql`${column} <#> ${value}`;
-  }
-  function cosineDistance(column, value) {
-    if (Array.isArray(value)) {
-      return import_sql.sql`${column} <=> ${toSql(value)}`;
-    }
-    return import_sql.sql`${column} <=> ${value}`;
-  }
-  function hammingDistance(column, value) {
-    if (Array.isArray(value)) {
-      return import_sql.sql`${column} <~> ${toSql(value)}`;
-    }
-    return import_sql.sql`${column} <~> ${value}`;
-  }
-  function jaccardDistance(column, value) {
-    if (Array.isArray(value)) {
-      return import_sql.sql`${column} <%> ${toSql(value)}`;
-    }
-    return import_sql.sql`${column} <%> ${value}`;
-  }
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sql/functions/index.cjs
-var require_functions = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __reExport = (target, mod, secondTarget) => (__copyProps(target, mod, "default"), secondTarget && __copyProps(secondTarget, mod, "default"));
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var functions_exports = {};
-  module.exports = __toCommonJS(functions_exports);
-  __reExport(functions_exports, require_aggregate(), module.exports);
-  __reExport(functions_exports, require_vector2(), module.exports);
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sql/index.cjs
-var require_sql2 = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __reExport = (target, mod, secondTarget) => (__copyProps(target, mod, "default"), secondTarget && __copyProps(secondTarget, mod, "default"));
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var sql_exports = {};
-  module.exports = __toCommonJS(sql_exports);
-  __reExport(sql_exports, require_expressions(), module.exports);
-  __reExport(sql_exports, require_functions(), module.exports);
-  __reExport(sql_exports, require_sql(), module.exports);
-});
-
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/index.cjs
-var require_drizzle_orm = __commonJS(function(exports, module) {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __reExport = (target, mod, secondTarget) => (__copyProps(target, mod, "default"), secondTarget && __copyProps(secondTarget, mod, "default"));
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var index_exports = {};
-  module.exports = __toCommonJS(index_exports);
-  __reExport(index_exports, require_alias(), module.exports);
-  __reExport(index_exports, require_column_builder(), module.exports);
-  __reExport(index_exports, require_column(), module.exports);
-  __reExport(index_exports, require_entity(), module.exports);
-  __reExport(index_exports, require_errors(), module.exports);
-  __reExport(index_exports, require_logger(), module.exports);
-  __reExport(index_exports, require_operations(), module.exports);
-  __reExport(index_exports, require_query_promise(), module.exports);
-  __reExport(index_exports, require_relations(), module.exports);
-  __reExport(index_exports, require_sql2(), module.exports);
-  __reExport(index_exports, require_subquery(), module.exports);
-  __reExport(index_exports, require_table(), module.exports);
-  __reExport(index_exports, require_utils(), module.exports);
-  __reExport(index_exports, require_view_common(), module.exports);
-});
 
 // server/src/schema.ts
 var exports_schema = {};
@@ -5406,10 +60,10 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/better-sqlite3/driver.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/better-sqlite3/driver.js
 import Client from "better-sqlite3";
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/entity.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/entity.js
 var entityKind = Symbol.for("drizzle:entityKind");
 var hasOwnEntityKind = Symbol.for("drizzle:hasOwnEntityKind");
 function is(value, type) {
@@ -5434,7 +88,7 @@ function is(value, type) {
   return false;
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/logger.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/logger.js
 class ConsoleLogWriter {
   static [entityKind] = "ConsoleLogWriter";
   write(message) {
@@ -5466,10 +120,10 @@ class NoopLogger {
   logQuery() {}
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/table.utils.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/table.utils.js
 var TableName = Symbol.for("drizzle:Name");
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/table.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/table.js
 var Schema = Symbol.for("drizzle:Schema");
 var Columns = Symbol.for("drizzle:Columns");
 var ExtraConfigColumns = Symbol.for("drizzle:ExtraConfigColumns");
@@ -5513,7 +167,7 @@ function getTableUniqueName(table) {
   return `${table[Schema] ?? "public"}.${table[TableName]}`;
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/column.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/column.js
 class Column {
   constructor(table, config) {
     this.table = table;
@@ -5563,7 +217,7 @@ class Column {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/column-builder.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/column-builder.js
 class ColumnBuilder {
   static [entityKind] = "ColumnBuilder";
   config;
@@ -5619,18 +273,18 @@ class ColumnBuilder {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/tracing-utils.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/tracing-utils.js
 function iife(fn, ...args) {
   return fn(...args);
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/enum.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/columns/enum.js
 var isPgEnumSym = Symbol.for("drizzle:isPgEnum");
 function isPgEnum(obj) {
   return !!obj && typeof obj === "function" && isPgEnumSym in obj && obj[isPgEnumSym] === true;
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/subquery.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/subquery.js
 class Subquery {
   static [entityKind] = "Subquery";
   constructor(sql, fields, alias, isWith = false, usedTables = []) {
@@ -5649,10 +303,10 @@ class WithSubquery extends Subquery {
   static [entityKind] = "WithSubquery";
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/version.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/version.js
 var version = "0.45.2";
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/tracing.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/tracing.js
 var otel;
 var rawTracer;
 var tracer = {
@@ -5679,10 +333,10 @@ var tracer = {
   }
 };
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/view-common.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/view-common.js
 var ViewBaseConfig = Symbol.for("drizzle:ViewBaseConfig");
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sql/sql.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sql/sql.js
 function isSQLWrapper(value) {
   return value !== null && value !== undefined && typeof value.getSQL === "function";
 }
@@ -6062,7 +716,7 @@ Subquery.prototype.getSQL = function() {
   return new SQL([this]);
 };
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/utils.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/utils.js
 function mapResultRow(columns, row, joinsNotNullableMap) {
   const nullifyMap = {};
   const result = columns.reduce((result2, { path, field }, columnIndex) => {
@@ -6216,7 +870,7 @@ function isConfig(data) {
 }
 var textDecoder = typeof TextDecoder === "undefined" ? null : new TextDecoder;
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/table.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/table.js
 var InlineForeignKeys = Symbol.for("drizzle:PgInlineForeignKeys");
 var EnableRLS = Symbol.for("drizzle:EnableRLS");
 
@@ -6232,7 +886,7 @@ class PgTable extends Table {
   [Table.Symbol.ExtraConfigColumns] = {};
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/primary-keys.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/pg-core/primary-keys.js
 class PrimaryKeyBuilder {
   static [entityKind] = "PgPrimaryKeyBuilder";
   columns;
@@ -6260,7 +914,7 @@ class PrimaryKey {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sql/expressions/conditions.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sql/expressions/conditions.js
 function bindIfParam(value, column) {
   if (isDriverValueEncoder(column) && !isSQLWrapper(value) && !is(value, Param) && !is(value, Placeholder) && !is(value, Column) && !is(value, Table) && !is(value, View)) {
     return new Param(value, column);
@@ -6365,7 +1019,7 @@ function notIlike(column, value) {
   return sql`${column} not ilike ${value}`;
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sql/expressions/select.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sql/expressions/select.js
 function asc(column) {
   return sql`${column} asc`;
 }
@@ -6373,7 +1027,7 @@ function desc(column) {
   return sql`${column} desc`;
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/relations.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/relations.js
 class Relation {
   constructor(sourceTable, referencedTable, relationName) {
     this.sourceTable = sourceTable;
@@ -6593,7 +1247,7 @@ function mapRelationalRow(tablesConfig, tableConfig, row, buildQueryResultSelect
   return result;
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/alias.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/alias.js
 class ColumnAliasProxyHandler {
   constructor(table) {
     this.table = table;
@@ -6672,7 +1326,7 @@ function mapColumnsInSQLToAlias(query, alias) {
   }));
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/selection-proxy.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/selection-proxy.js
 class SelectionProxyHandler {
   static [entityKind] = "SelectionProxyHandler";
   config;
@@ -6724,7 +1378,7 @@ class SelectionProxyHandler {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/query-promise.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/query-promise.js
 class QueryPromise {
   static [entityKind] = "QueryPromise";
   [Symbol.toStringTag] = "QueryPromise";
@@ -6745,7 +1399,7 @@ class QueryPromise {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/foreign-keys.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/foreign-keys.js
 class ForeignKeyBuilder {
   static [entityKind] = "SQLiteForeignKeyBuilder";
   reference;
@@ -6799,12 +1453,12 @@ class ForeignKey {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/unique-constraint.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/unique-constraint.js
 function uniqueKeyName(table, columns) {
   return `${table[TableName]}_${columns.join("_")}_unique`;
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/columns/common.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/columns/common.js
 class SQLiteColumnBuilder extends ColumnBuilder {
   static [entityKind] = "SQLiteColumnBuilder";
   foreignKeyConfigs = [];
@@ -6855,7 +1509,7 @@ class SQLiteColumn extends Column {
   static [entityKind] = "SQLiteColumn";
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/columns/blob.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/columns/blob.js
 class SQLiteBigIntBuilder extends SQLiteColumnBuilder {
   static [entityKind] = "SQLiteBigIntBuilder";
   constructor(name) {
@@ -6943,7 +1597,7 @@ function blob(a, b) {
   return new SQLiteBlobBufferBuilder(name);
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/columns/custom.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/columns/custom.js
 class SQLiteCustomColumnBuilder extends SQLiteColumnBuilder {
   static [entityKind] = "SQLiteCustomColumnBuilder";
   constructor(name, fieldConfig, customTypeParams) {
@@ -6984,7 +1638,7 @@ function customType(customTypeParams) {
   };
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/columns/integer.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/columns/integer.js
 class SQLiteBaseIntegerBuilder extends SQLiteColumnBuilder {
   static [entityKind] = "SQLiteBaseIntegerBuilder";
   constructor(name, dataType, columnType) {
@@ -7086,7 +1740,7 @@ function integer(a, b) {
   return new SQLiteIntegerBuilder(name);
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/columns/numeric.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/columns/numeric.js
 class SQLiteNumericBuilder extends SQLiteColumnBuilder {
   static [entityKind] = "SQLiteNumericBuilder";
   constructor(name) {
@@ -7156,7 +1810,7 @@ function numeric(a, b) {
   return mode === "number" ? new SQLiteNumericNumberBuilder(name) : mode === "bigint" ? new SQLiteNumericBigIntBuilder(name) : new SQLiteNumericBuilder(name);
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/columns/real.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/columns/real.js
 class SQLiteRealBuilder extends SQLiteColumnBuilder {
   static [entityKind] = "SQLiteRealBuilder";
   constructor(name) {
@@ -7177,7 +1831,7 @@ function real(name) {
   return new SQLiteRealBuilder(name ?? "");
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/columns/text.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/columns/text.js
 class SQLiteTextBuilder extends SQLiteColumnBuilder {
   static [entityKind] = "SQLiteTextBuilder";
   constructor(name, config) {
@@ -7232,7 +1886,7 @@ function text(a, b = {}) {
   return new SQLiteTextBuilder(name, config);
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/columns/all.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/columns/all.js
 function getSQLiteColumnBuilders() {
   return {
     blob,
@@ -7244,7 +1898,7 @@ function getSQLiteColumnBuilders() {
   };
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/table.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/table.js
 var InlineForeignKeys2 = Symbol.for("drizzle:SQLiteInlineForeignKeys");
 
 class SQLiteTable extends Table {
@@ -7278,7 +1932,7 @@ var sqliteTable = (name, columns, extraConfig) => {
   return sqliteTableBase(name, columns, extraConfig);
 };
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/utils.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/utils.js
 function extractUsedTable(table) {
   if (is(table, SQLiteTable)) {
     return [`${table[Table.Symbol.BaseName]}`];
@@ -7292,7 +1946,7 @@ function extractUsedTable(table) {
   return [];
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/query-builders/delete.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/query-builders/delete.js
 class SQLiteDeleteBase extends QueryPromise {
   constructor(table, session, dialect, withList) {
     super();
@@ -7362,7 +2016,7 @@ class SQLiteDeleteBase extends QueryPromise {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/casing.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/casing.js
 function toSnakeCase(input) {
   const words = input.replace(/['\u2019]/g, "").match(/[\da-z]+|[A-Z]+(?![a-z])|[A-Z][\da-z]+/g) ?? [];
   return words.map((word) => word.toLowerCase()).join("_");
@@ -7415,7 +2069,7 @@ class CasingCache {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/errors.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/errors.js
 class DrizzleError extends Error {
   static [entityKind] = "DrizzleError";
   constructor({ message, cause }) {
@@ -7445,12 +2099,12 @@ class TransactionRollbackError extends DrizzleError {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/view-base.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/view-base.js
 class SQLiteViewBase extends View {
   static [entityKind] = "SQLiteViewBase";
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/dialect.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/dialect.js
 class SQLiteDialect {
   static [entityKind] = "SQLiteDialect";
   casing;
@@ -8033,7 +2687,7 @@ class SQLiteSyncDialect extends SQLiteDialect {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/query-builders/query-builder.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/query-builders/query-builder.js
 class TypedQueryBuilder {
   static [entityKind] = "TypedQueryBuilder";
   getSelectedFields() {
@@ -8041,7 +2695,7 @@ class TypedQueryBuilder {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/query-builders/select.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/query-builders/select.js
 class SQLiteSelectBuilder {
   static [entityKind] = "SQLiteSelectBuilder";
   fields;
@@ -8339,7 +2993,7 @@ var unionAll = createSetOperator("union", true);
 var intersect = createSetOperator("intersect", false);
 var except = createSetOperator("except", false);
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/query-builders/query-builder.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/query-builders/query-builder.js
 class QueryBuilder {
   static [entityKind] = "SQLiteQueryBuilder";
   dialect;
@@ -8398,7 +3052,7 @@ class QueryBuilder {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js
 class SQLiteInsertBuilder {
   constructor(table, session, dialect, withList) {
     this.table = table;
@@ -8507,7 +3161,7 @@ class SQLiteInsertBase extends QueryPromise {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/query-builders/update.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/query-builders/update.js
 class SQLiteUpdateBuilder {
   constructor(table, session, dialect, withList) {
     this.table = table;
@@ -8611,7 +3265,7 @@ class SQLiteUpdateBase extends QueryPromise {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/query-builders/count.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/query-builders/count.js
 class SQLiteCountBuilder extends SQL {
   constructor(params) {
     super(SQLiteCountBuilder.buildEmbeddedCount(params.source, params.filters).queryChunks);
@@ -8646,7 +3300,7 @@ class SQLiteCountBuilder extends SQL {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/query-builders/query.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/query-builders/query.js
 class RelationalQueryBuilder {
   constructor(mode, fullSchema, schema, tableNamesMap, table, tableConfig, dialect, session) {
     this.mode = mode;
@@ -8740,7 +3394,7 @@ class SQLiteSyncRelationalQuery extends SQLiteRelationalQuery {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/query-builders/raw.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/query-builders/raw.js
 class SQLiteRaw extends QueryPromise {
   constructor(execute, getSQL, action, dialect, mapBatchResult) {
     super();
@@ -8766,7 +3420,7 @@ class SQLiteRaw extends QueryPromise {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/db.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/db.js
 class BaseSQLiteDatabase {
   constructor(resultKind, dialect, session, schema) {
     this.resultKind = resultKind;
@@ -8889,7 +3543,7 @@ class BaseSQLiteDatabase {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/cache/core/cache.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/cache/core/cache.js
 class Cache {
   static [entityKind] = "Cache";
 }
@@ -8915,7 +3569,7 @@ async function hashQuery(sql, params) {
   return hashHex;
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/session.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/sqlite-core/session.js
 class ExecuteResultSync extends QueryPromise {
   constructor(resultCb) {
     super();
@@ -9088,7 +3742,7 @@ class SQLiteTransaction extends BaseSQLiteDatabase {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/better-sqlite3/session.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/better-sqlite3/session.js
 class BetterSQLiteSession extends SQLiteSession {
   constructor(client, dialect, schema, options = {}) {
     super(dialect);
@@ -9182,7 +3836,7 @@ class PreparedQuery extends SQLitePreparedQuery {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/drizzle-orm/better-sqlite3/driver.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/drizzle-orm/better-sqlite3/driver.js
 class BetterSQLite3Database extends BaseSQLiteDatabase {
   static [entityKind] = "BetterSQLite3Database";
 }
@@ -9234,7 +3888,7 @@ function drizzle(...params) {
   drizzle2.mock = mock;
 })(drizzle || (drizzle = {}));
 
-// ../ts-spaces/punching-software/node_modules/zod/v4/core/core.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/zod/v4/core/core.js
 var _a;
 function $constructor(name, initializer, params) {
   function init(inst, def) {
@@ -9309,7 +3963,7 @@ function config(newConfig) {
     Object.assign(globalConfig, newConfig);
   return globalConfig;
 }
-// ../ts-spaces/punching-software/node_modules/zod/v4/core/util.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
   const numericValues = Object.values(entries).filter((v) => typeof v === "number");
   const values = Object.entries(entries).filter(([k, _]) => numericValues.indexOf(+k) === -1).map(([_, v]) => v);
@@ -9710,7 +4364,7 @@ function issue(...args) {
   return { ...iss };
 }
 
-// ../ts-spaces/punching-software/node_modules/zod/v4/core/errors.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/zod/v4/core/errors.js
 var initializer = (inst, def) => {
   inst.name = "$ZodError";
   Object.defineProperty(inst, "_zod", {
@@ -9779,7 +4433,7 @@ function formatError(error, mapper = (issue) => issue.message) {
   return fieldErrors;
 }
 
-// ../ts-spaces/punching-software/node_modules/zod/v4/core/parse.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/zod/v4/core/parse.js
 var _parse = (_Err) => (schema, value, _ctx, _params) => {
   const ctx = _ctx ? { ..._ctx, async: false } : { async: false };
   const result = schema._zod.run({ value, issues: [] }, ctx);
@@ -9856,7 +4510,7 @@ var _safeEncodeAsync = (_Err) => async (schema, value, _ctx) => {
 var _safeDecodeAsync = (_Err) => async (schema, value, _ctx) => {
   return _safeParseAsync(_Err)(schema, value, _ctx);
 };
-// ../ts-spaces/punching-software/node_modules/zod/v4/core/regexes.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/zod/v4/core/regexes.js
 var cuid = /^[cC][0-9a-z]{6,}$/;
 var cuid2 = /^[0-9a-z]+$/;
 var ulid = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
@@ -9910,11 +4564,10 @@ var string = (params) => {
 var integer2 = /^-?\d+$/;
 var number = /^-?\d+(?:\.\d+)?$/;
 var boolean = /^(?:true|false)$/i;
-var _null = /^null$/i;
 var lowercase = /^[^A-Z]*$/;
 var uppercase = /^[^a-z]*$/;
 
-// ../ts-spaces/punching-software/node_modules/zod/v4/core/checks.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
   var _a;
   inst._zod ?? (inst._zod = {});
@@ -10303,7 +4956,7 @@ var $ZodCheckOverwrite = /* @__PURE__ */ $constructor("$ZodCheckOverwrite", (ins
   };
 });
 
-// ../ts-spaces/punching-software/node_modules/zod/v4/core/doc.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/zod/v4/core/doc.js
 class Doc {
   constructor(args = []) {
     this.content = [];
@@ -10341,14 +4994,14 @@ class Doc {
   }
 }
 
-// ../ts-spaces/punching-software/node_modules/zod/v4/core/versions.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/zod/v4/core/versions.js
 var version2 = {
   major: 4,
   minor: 4,
   patch: 3
 };
 
-// ../ts-spaces/punching-software/node_modules/zod/v4/core/schemas.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/zod/v4/core/schemas.js
 var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
   var _a;
   inst ?? (inst = {});
@@ -10805,23 +5458,6 @@ var $ZodBoolean = /* @__PURE__ */ $constructor("$ZodBoolean", (inst, def) => {
       return payload;
     payload.issues.push({
       expected: "boolean",
-      code: "invalid_type",
-      input,
-      inst
-    });
-    return payload;
-  };
-});
-var $ZodNull = /* @__PURE__ */ $constructor("$ZodNull", (inst, def) => {
-  $ZodType.init(inst, def);
-  inst._zod.pattern = _null;
-  inst._zod.values = new Set([null]);
-  inst._zod.parse = (payload, _ctx) => {
-    const input = payload.value;
-    if (input === null)
-      return payload;
-    payload.issues.push({
-      expected: "null",
       code: "invalid_type",
       input,
       inst
@@ -11721,23 +6357,6 @@ function handleReadonlyResult(payload) {
   payload.value = Object.freeze(payload.value);
   return payload;
 }
-var $ZodLazy = /* @__PURE__ */ $constructor("$ZodLazy", (inst, def) => {
-  $ZodType.init(inst, def);
-  defineLazy(inst._zod, "innerType", () => {
-    const d = def;
-    if (!d._cachedInner)
-      d._cachedInner = def.getter();
-    return d._cachedInner;
-  });
-  defineLazy(inst._zod, "pattern", () => inst._zod.innerType?._zod?.pattern);
-  defineLazy(inst._zod, "propValues", () => inst._zod.innerType?._zod?.propValues);
-  defineLazy(inst._zod, "optin", () => inst._zod.innerType?._zod?.optin ?? undefined);
-  defineLazy(inst._zod, "optout", () => inst._zod.innerType?._zod?.optout ?? undefined);
-  inst._zod.parse = (payload, ctx) => {
-    const inner = inst._zod.innerType;
-    return inner._zod.run(payload, ctx);
-  };
-});
 var $ZodCustom = /* @__PURE__ */ $constructor("$ZodCustom", (inst, def) => {
   $ZodCheck.init(inst, def);
   $ZodType.init(inst, def);
@@ -11768,7 +6387,7 @@ function handleRefineResult(result, payload, input, inst) {
     payload.issues.push(issue(_iss));
   }
 }
-// ../ts-spaces/punching-software/node_modules/zod/v4/core/registries.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/zod/v4/core/registries.js
 var _a2;
 var $output = Symbol("ZodOutput");
 var $input = Symbol("ZodInput");
@@ -11818,7 +6437,7 @@ function registry() {
 }
 (_a2 = globalThis).__zod_globalRegistry ?? (_a2.__zod_globalRegistry = registry());
 var globalRegistry = globalThis.__zod_globalRegistry;
-// ../ts-spaces/punching-software/node_modules/zod/v4/core/api.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/zod/v4/core/api.js
 function _string(Class, params) {
   return new Class({
     type: "string",
@@ -12084,12 +6703,6 @@ function _boolean(Class, params) {
     ...normalizeParams(params)
   });
 }
-function _null2(Class, params) {
-  return new Class({
-    type: "null",
-    ...normalizeParams(params)
-  });
-}
 function _unknown(Class) {
   return new Class({
     type: "unknown"
@@ -12273,7 +6886,7 @@ function _check(fn, params) {
   ch._zod.check = fn;
   return ch;
 }
-// ../ts-spaces/punching-software/node_modules/zod/v4/core/to-json-schema.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/zod/v4/core/to-json-schema.js
 function initializeContext(params) {
   let target = params?.target ?? "draft-2020-12";
   if (target === "draft-4")
@@ -12625,7 +7238,7 @@ var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) =
   extractDefs(ctx, schema);
   return finalize(ctx, schema);
 };
-// ../ts-spaces/punching-software/node_modules/zod/v4/core/json-schema-processors.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/zod/v4/core/json-schema-processors.js
 var formatMap = {
   guid: "uuid",
   url: "uri",
@@ -12700,15 +7313,6 @@ var numberProcessor = (schema, ctx, _json, _params) => {
 };
 var booleanProcessor = (_schema, _ctx, json, _params) => {
   json.type = "boolean";
-};
-var nullProcessor = (_schema, ctx, json, _params) => {
-  if (ctx.target === "openapi-3.0") {
-    json.type = "string";
-    json.nullable = true;
-    json.enum = [null];
-  } else {
-    json.type = "null";
-  }
 };
 var neverProcessor = (_schema, _ctx, json, _params) => {
   json.not = {};
@@ -12953,13 +7557,7 @@ var optionalProcessor = (schema, ctx, _json, params) => {
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
 };
-var lazyProcessor = (schema, ctx, _json, params) => {
-  const innerType = schema._zod.innerType;
-  process2(innerType, ctx, params);
-  const seen = ctx.seen.get(schema);
-  seen.ref = innerType;
-};
-// ../ts-spaces/punching-software/node_modules/zod/v4/classic/iso.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/zod/v4/classic/iso.js
 var ZodISODateTime = /* @__PURE__ */ $constructor("ZodISODateTime", (inst, def) => {
   $ZodISODateTime.init(inst, def);
   ZodStringFormat.init(inst, def);
@@ -12989,7 +7587,7 @@ function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
 
-// ../ts-spaces/punching-software/node_modules/zod/v4/classic/errors.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/zod/v4/classic/errors.js
 var initializer2 = (inst, issues) => {
   $ZodError.init(inst, issues);
   inst.name = "ZodError";
@@ -13023,7 +7621,7 @@ var ZodRealError = /* @__PURE__ */ $constructor("ZodError", initializer2, {
   Parent: Error
 });
 
-// ../ts-spaces/punching-software/node_modules/zod/v4/classic/parse.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/zod/v4/classic/parse.js
 var parse3 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync2 = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse2 = /* @__PURE__ */ _safeParse(ZodRealError);
@@ -13037,7 +7635,7 @@ var safeDecode = /* @__PURE__ */ _safeDecode(ZodRealError);
 var safeEncodeAsync = /* @__PURE__ */ _safeEncodeAsync(ZodRealError);
 var safeDecodeAsync = /* @__PURE__ */ _safeDecodeAsync(ZodRealError);
 
-// ../ts-spaces/punching-software/node_modules/zod/v4/classic/schemas.js
+// ../../home/hatch/workspace/ts-spaces/punching-software/node_modules/zod/v4/classic/schemas.js
 var _installedGroups = /* @__PURE__ */ new WeakMap;
 function _installLazyMethods(inst, group, methods) {
   const proto = Object.getPrototypeOf(inst);
@@ -13450,14 +8048,6 @@ var ZodBoolean = /* @__PURE__ */ $constructor("ZodBoolean", (inst, def) => {
 function boolean2(params) {
   return _boolean(ZodBoolean, params);
 }
-var ZodNull = /* @__PURE__ */ $constructor("ZodNull", (inst, def) => {
-  $ZodNull.init(inst, def);
-  ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json, params) => nullProcessor(inst, ctx, json, params);
-});
-function _null3(params) {
-  return _null2(ZodNull, params);
-}
 var ZodUnknown = /* @__PURE__ */ $constructor("ZodUnknown", (inst, def) => {
   $ZodUnknown.init(inst, def);
   ZodType.init(inst, def);
@@ -13832,18 +8422,6 @@ function readonly(innerType) {
     innerType
   });
 }
-var ZodLazy = /* @__PURE__ */ $constructor("ZodLazy", (inst, def) => {
-  $ZodLazy.init(inst, def);
-  ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json, params) => lazyProcessor(inst, ctx, json, params);
-  inst.unwrap = () => inst._zod.def.getter();
-});
-function lazy(getter) {
-  return new ZodLazy({
-    type: "lazy",
-    getter
-  });
-}
 var ZodCustom = /* @__PURE__ */ $constructor("ZodCustom", (inst, def) => {
   $ZodCustom.init(inst, def);
   ZodType.init(inst, def);
@@ -13855,383 +8433,10 @@ function refine(fn, _params = {}) {
 function superRefine(fn, params) {
   return _superRefine(fn, params);
 }
-function json(params) {
-  const jsonSchema = lazy(() => {
-    return union2([string2(params), number2(), boolean2(), _null3(), array(jsonSchema), record(string2(), jsonSchema)]);
-  });
-  return jsonSchema;
+// shim/space-sdk/index.js
+function defineAction(config) {
+  return config;
 }
-// ../ts-spaces/punching-software/node_modules/@hatch/space-sdk/dist/server-contract.js
-var ACTION_BRAND = "@hatch/space-sdk/action/v1";
-var LEGACY_ACTION_BRAND = Symbol.for("@hatch/space-sdk/action");
-function createDefineAction() {
-  return function defineAction(spec) {
-    return {
-      __brand: ACTION_BRAND,
-      request: spec.request,
-      response: spec.response,
-      ...spec.description !== undefined ? { description: spec.description } : {},
-      ...spec.privileged !== undefined ? { privileged: spec.privileged } : {},
-      handler: spec.handler
-    };
-  };
-}
-// ../ts-spaces/punching-software/node_modules/@hatch/space-sdk/dist/saved_product_lists.js
-var SAVED_PRODUCT_LISTS_OWNER_ONLY_CODE = "saved_product_lists_owner_only";
-var SAVED_PRODUCT_LISTS_UNAVAILABLE_BRAND = "@hatch/space-sdk/SavedProductListsUnavailableError/v1";
-
-class SavedProductListsUnavailableError extends Error {
-  __brand = SAVED_PRODUCT_LISTS_UNAVAILABLE_BRAND;
-  code = SAVED_PRODUCT_LISTS_OWNER_ONLY_CODE;
-  constructor(message = "Live saved products are available only to the Space owner", options) {
-    super(message, options);
-    this.name = "SavedProductListsUnavailableError";
-  }
-  static is(value) {
-    if (value instanceof SavedProductListsUnavailableError)
-      return true;
-    return typeof value === "object" && value !== null && value.__brand === SAVED_PRODUCT_LISTS_UNAVAILABLE_BRAND;
-  }
-}
-var CHECKED_FIELDS = ["name", "price", "sale_price", "currency"];
-function sameSave(a, b) {
-  return a.product.citation_id !== undefined && a.product.citation_id === b.product.citation_id && a.product.url === b.product.url && a.savedAt !== null && a.savedAt === b.savedAt;
-}
-function mergeSavedProductListsCache(previous, next) {
-  if (!previous)
-    return next;
-  return {
-    lists: next.lists.map((list) => {
-      const earlier = previous.lists.find((candidate) => candidate.list === list.list);
-      if (!earlier)
-        return list;
-      return {
-        ...list,
-        items: list.items.map((item) => {
-          if (item.product.type !== "catalog" || item.price !== "saved" && item.price !== "refreshing") {
-            return item;
-          }
-          const checked = earlier.items.find((candidate) => (candidate.price === "current" || candidate.price === "cached") && sameSave(candidate, item));
-          if (!checked)
-            return item;
-          const product = { ...item.product };
-          for (const field of CHECKED_FIELDS) {
-            if (checked.product[field] === undefined)
-              delete product[field];
-            else
-              product[field] = checked.product[field];
-          }
-          return { ...item, product, price: "cached" };
-        })
-      };
-    })
-  };
-}
-
-// ../ts-spaces/punching-software/node_modules/@hatch/space-sdk/dist/saved_products_action.js
-var MAX_LISTS = 20;
-var MAX_LIST_NAME_BYTES = 256;
-var CACHE_TABLE = "hatch_saved_products";
-var IMAGE_KEY = /^saved-products\/[0-9a-f]{64}\.img$/;
-var IMAGE_CONTENT_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
-var MAX_COMMIT_ATTEMPTS = 5;
-var displayMessage = string2().refine((message) => message.trim().length > 0);
-var savedProductsMessagesSchema = object({
-  currentPrice: displayMessage,
-  lastCheckedPrice: displayMessage,
-  savedPrice: displayMessage,
-  snapshotNotice: displayMessage,
-  unavailableNotice: displayMessage,
-  ownerSharedCopyNotice: displayMessage
-});
-var ENGLISH_MESSAGES = {
-  currentPrice: "Current price",
-  lastCheckedPrice: "Last checked price",
-  savedPrice: "Saved price",
-  snapshotNotice: "These are the saved products from the owner's last visit; prices may have changed since.",
-  unavailableNotice: "Saved products aren't available in this copy.",
-  ownerSharedCopyNotice: "This is your shared copy. Open the original Space in Muse to see live saved products."
-};
-var SAVED_PRODUCTS_REQUEST_SCHEMA = object({}).strict();
-var PRODUCT_SCHEMA = object({
-  type: _enum(["catalog", "marketplace", "browser"]),
-  url: string2(),
-  name: string2(),
-  image_url: string2().nullable().optional(),
-  citation_id: string2().optional(),
-  product_id: string2().optional(),
-  provider: string2().optional(),
-  retailer_name: string2().optional(),
-  brand: string2().optional(),
-  price: string2().optional(),
-  sale_price: string2().optional(),
-  currency: string2().optional()
-}).catchall(json());
-var SAVED_PRODUCTS_RESPONSE_SCHEMA = object({
-  lists: array(object({
-    list: string2(),
-    missing: boolean2(),
-    items: array(object({
-      product: PRODUCT_SCHEMA,
-      image: string2().nullable(),
-      priceLabel: string2().nullable()
-    }))
-  })),
-  snapshotAt: string2().nullable(),
-  notice: string2().nullable()
-});
-function savedProductsActionFor() {
-  const defineAction = createDefineAction();
-  return function savedProductsAction(options) {
-    const configured = options?.messages;
-    const messages = configured === "en" ? ENGLISH_MESSAGES : authoredMessages(configured);
-    const selection = selectionOf(options);
-    return defineAction({
-      request: SAVED_PRODUCTS_REQUEST_SCHEMA,
-      response: SAVED_PRODUCTS_RESPONSE_SCHEMA,
-      description: "Returns the owner's saved product lists for this page: live for the owner, and the owner's last saved copy for anyone else.",
-      handler: (ctx) => readSavedProducts(ctx, selection, messages)
-    });
-  };
-}
-function authoredMessages(configured) {
-  const result = savedProductsMessagesSchema.safeParse(configured);
-  if (!result.success) {
-    throw new TypeError(`savedProductsAction requires messages: "en" for an English Space or all six display messages in the Space's language`);
-  }
-  return result.data;
-}
-function selectionOf(options) {
-  if (options.lists === undefined)
-    return { key: "declared", lists: [] };
-  const lists = [...options.lists];
-  if (lists.length === 0 || lists.length > MAX_LISTS) {
-    throw new TypeError("savedProductsAction takes 1 to 20 list names");
-  }
-  const encoder = new TextEncoder;
-  for (const name of lists) {
-    if (typeof name !== "string" || name.length === 0 || encoder.encode(name).length > MAX_LIST_NAME_BYTES) {
-      throw new TypeError("savedProductsAction takes list names of 1 to 256 UTF-8 bytes");
-    }
-  }
-  if (new Set(lists).size !== lists.length) {
-    throw new TypeError("savedProductsAction takes unique list names");
-  }
-  return { key: `lists:${JSON.stringify(lists)}`, lists };
-}
-async function readSavedProducts(ctx, selection, messages) {
-  const startedMs = Date.now();
-  let live;
-  try {
-    live = await ctx.tool.saved_product_lists(selection.lists);
-  } catch (error) {
-    if (!SavedProductListsUnavailableError.is(error))
-      throw error;
-    return savedCopy(ctx, selection, messages);
-  }
-  const lists = await commitLiveRead(ctx, selection, live, startedMs);
-  return {
-    lists: await publicLists(ctx, lists, { live: true, messages }),
-    snapshotAt: null,
-    notice: null
-  };
-}
-async function savedCopy(ctx, selection, messages) {
-  const ownerCopy = ctx.viewer?.source === "cloudflare" && ctx.viewer.isOwner === true;
-  const unavailable = { lists: [], snapshotAt: null, notice: ownerCopy ? messages.ownerSharedCopyNotice : messages.unavailableNotice };
-  const declared = ctx.savedProductLists;
-  const names = selection.lists.length === 0 ? declared : selection.lists;
-  if (declared === undefined || names === undefined || names.some((name) => !declared.includes(name))) {
-    return unavailable;
-  }
-  const db = ctx.db();
-  const row = await cacheTableExists(db) ? await readRow(db, selection) : null;
-  if (row === null)
-    return unavailable;
-  const saved = new Map(row.lists.lists.map((list) => [list.list, list]));
-  const lists = names.flatMap((name) => saved.get(name) ?? []);
-  if (lists.length === 0)
-    return unavailable;
-  return {
-    lists: await publicLists(ctx, { lists }, { live: false, messages }),
-    snapshotAt: row.readAt,
-    notice: ownerCopy ? messages.ownerSharedCopyNotice : messages.snapshotNotice
-  };
-}
-async function commitLiveRead(ctx, selection, live, startedMs) {
-  const db = ctx.db();
-  await db.run(sql`CREATE TABLE IF NOT EXISTS hatch_saved_products (
-      selection TEXT PRIMARY KEY NOT NULL,
-      revision INTEGER NOT NULL,
-      started_ms INTEGER NOT NULL,
-      read_at TEXT NOT NULL,
-      fingerprint TEXT NOT NULL,
-      lists TEXT NOT NULL
-    )`);
-  const readAt = new Date().toISOString();
-  const fresh = withoutPhotoUrls(live);
-  for (let attempt = 0;attempt < MAX_COMMIT_ATTEMPTS; attempt += 1) {
-    const row = await readRow(db, selection);
-    if (row !== null && row.startedMs > startedMs)
-      return row.lists;
-    const merged = mergeSavedProductListsCache(row?.lists, fresh);
-    const fingerprint = await fingerprintOf(merged);
-    const body = JSON.stringify(merged);
-    const committed = row === null ? await db.all(sql`INSERT INTO hatch_saved_products (selection, revision, started_ms, read_at, fingerprint, lists)
-              VALUES (${selection.key}, 1, ${startedMs}, ${readAt}, ${fingerprint}, ${body})
-              ON CONFLICT(selection) DO NOTHING RETURNING revision`) : await db.all(sql`UPDATE hatch_saved_products
-              SET revision = revision + 1, started_ms = ${startedMs}, read_at = ${readAt},
-                fingerprint = ${fingerprint}, lists = ${body}
-              WHERE selection = ${selection.key} AND revision = ${row.revision} RETURNING revision`);
-    if (committed.length === 0)
-      continue;
-    if (row?.fingerprint !== fingerprint)
-      ctx.invalidateQueries();
-    return merged;
-  }
-  throw new Error("the saved products cache kept changing during this read; try again");
-}
-async function cacheTableExists(db) {
-  const rows = await db.all(sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ${CACHE_TABLE}`);
-  return rows.length > 0;
-}
-var STORED_ITEM = object({
-  product: PRODUCT_SCHEMA,
-  image: _null3(),
-  imageKey: string2().regex(IMAGE_KEY).nullable(),
-  imageVersion: string2().min(1).nullable(),
-  savedAt: string2().nullable(),
-  price: _enum(["current", "saved", "refreshing", "cached"])
-});
-var STORED_LISTS = object({
-  lists: array(object({ list: string2(), missing: boolean2(), items: array(STORED_ITEM) }))
-});
-var STORED_ROW = object({
-  revision: number2().int(),
-  started_ms: number2().int(),
-  read_at: string2(),
-  fingerprint: string2(),
-  lists: string2()
-});
-async function readRow(db, selection) {
-  const rows = await db.all(sql`SELECT revision, started_ms, read_at, fingerprint, lists FROM hatch_saved_products
-      WHERE selection = ${selection.key}`);
-  if (rows.length === 0)
-    return null;
-  const row = STORED_ROW.safeParse(rows[0]);
-  let lists;
-  try {
-    lists = row.success ? JSON.parse(row.data.lists) : undefined;
-  } catch {
-    lists = undefined;
-  }
-  const parsed = STORED_LISTS.safeParse(lists);
-  if (!row.success || !parsed.success) {
-    throw new Error("the saved products cache in this Space's database is unreadable");
-  }
-  return {
-    revision: row.data.revision,
-    startedMs: row.data.started_ms,
-    readAt: row.data.read_at,
-    fingerprint: row.data.fingerprint,
-    lists: parsed.data
-  };
-}
-function withoutPhotoUrls(lists) {
-  return {
-    lists: lists.lists.map((list) => ({
-      ...list,
-      items: list.items.map((item) => ({ ...item, image: null }))
-    }))
-  };
-}
-async function fingerprintOf(lists) {
-  const shown = lists.lists.map((list) => ({
-    list: list.list,
-    missing: list.missing,
-    items: list.items.map((item) => {
-      const { image_url: _expiring, ...product } = item.product;
-      return {
-        product,
-        imageKey: item.imageKey,
-        imageVersion: item.imageVersion,
-        savedAt: item.savedAt,
-        price: item.price === "current" || item.price === "cached" ? "checked" : "saved"
-      };
-    })
-  }));
-  const bytes = new TextEncoder().encode(canonicalJson(shown));
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-function canonicalJson(value) {
-  if (Array.isArray(value))
-    return `[${value.map(canonicalJson).join(",")}]`;
-  if (value !== null && typeof value === "object") {
-    const entries = Object.entries(value).filter(([, field]) => field !== undefined).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
-    return `{${entries.map(([key, field]) => `${JSON.stringify(key)}:${canonicalJson(field)}`).join(",")}}`;
-  }
-  return JSON.stringify(value);
-}
-async function publicLists(ctx, lists, { live, messages }) {
-  const photos = new Map;
-  const photo = (item) => {
-    const { imageKey: key, imageVersion: version } = item;
-    if (key === null || version === null)
-      return Promise.resolve(null);
-    const cacheKey = `${key}
-${version}`;
-    let url = photos.get(cacheKey);
-    if (url === undefined) {
-      url = live ? versionedUrl(ctx, key, version) : storedPhotoUrl(ctx, key);
-      photos.set(cacheKey, url);
-    }
-    return url;
-  };
-  return Promise.all(lists.lists.map(async (list) => ({
-    list: list.list,
-    missing: list.missing,
-    items: await Promise.all(list.items.map(async (item) => ({
-      product: item.product,
-      image: await photo(item),
-      priceLabel: priceLabel(item, live, messages)
-    })))
-  })));
-}
-async function storedPhotoUrl(ctx, key) {
-  const stored = await ctx.blobs.head(key);
-  if (stored === null || stored.key !== key || !IMAGE_CONTENT_TYPES.has(stored.contentType) || stored.size <= 0 || stored.etag.length === 0) {
-    return null;
-  }
-  return versionedUrl(ctx, key, stored.etag);
-}
-async function versionedUrl(ctx, key, version) {
-  const url = await ctx.blobs.getUrl(key);
-  const hash = url.indexOf("#");
-  const [base, fragment] = hash === -1 ? [url, ""] : [url.slice(0, hash), url.slice(hash)];
-  return `${base}${base.includes("?") ? "&" : "?"}v=${encodeURIComponent(version)}${fragment}`;
-}
-function priceLabel(item, live, messages) {
-  const { price, sale_price: sale } = item.product;
-  if (!price && !sale)
-    return null;
-  switch (item.price) {
-    case "current":
-      return live ? messages.currentPrice : messages.lastCheckedPrice;
-    case "cached":
-      return messages.lastCheckedPrice;
-    case "saved":
-    case "refreshing":
-      return messages.savedPrice;
-  }
-}
-
-// ../ts-spaces/punching-software/node_modules/@hatch/space-sdk/dist/index.js
-var defineAction = createDefineAction();
-var savedProductsAction = savedProductsActionFor();
-
-// server/src/actions.ts
-var import_drizzle_orm2 = __toESM(require_drizzle_orm(), 1);
 
 // server/src/schema.ts
 var categories = sqliteTable("categories", {
@@ -14766,7 +8971,7 @@ var branchSchema = object({
 });
 async function loadBranches(ctx) {
   const db = ctx.db();
-  const rows = await db.select().from(settings).where(import_drizzle_orm2.eq(settings.key, "branchesJson")).limit(1);
+  const rows = await db.select().from(settings).where(eq(settings.key, "branchesJson")).limit(1);
   const raw = rows[0]?.value;
   if (!raw)
     return DEFAULT_BRANCHES.map(withDemoBranchPhone);
@@ -14824,7 +9029,7 @@ var DEFAULT_PRINTER_SETTINGS = {
 };
 async function loadPrinterSettings(ctx, branch) {
   const db = ctx.db();
-  const rows = await db.select().from(settings).where(import_drizzle_orm2.eq(settings.key, `printer:${branch.code}`)).limit(1);
+  const rows = await db.select().from(settings).where(eq(settings.key, `printer:${branch.code}`)).limit(1);
   const raw = rows[0]?.value;
   if (!raw)
     return { ...DEFAULT_PRINTER_SETTINGS };
@@ -14880,7 +9085,7 @@ async function requirePickupDashboardOn(ctx, branch) {
 }
 async function loadBranchTileSettings(ctx, branch) {
   const db = ctx.db();
-  const rows = await db.select().from(settings).where(import_drizzle_orm2.eq(settings.key, `branchTiles:${branch.code}`)).limit(1);
+  const rows = await db.select().from(settings).where(eq(settings.key, `branchTiles:${branch.code}`)).limit(1);
   const raw = rows[0]?.value;
   if (!raw)
     return cleanBranchTileSettings({ hidden: [] });
@@ -14910,7 +9115,7 @@ async function findBranch(ctx, code) {
 }
 async function storedPasswordHash(ctx, branch) {
   const db = ctx.db();
-  const rows = await db.select().from(settings).where(import_drizzle_orm2.eq(settings.key, `branchPw:${branch.code}`)).limit(1);
+  const rows = await db.select().from(settings).where(eq(settings.key, `branchPw:${branch.code}`)).limit(1);
   return rows[0]?.value ?? null;
 }
 function demoPassword(branch) {
@@ -14953,13 +9158,13 @@ function identifierMatches(identifier, email, phone) {
 }
 async function storedSetting(ctx, key) {
   const db = ctx.db();
-  const rows = await db.select().from(settings).where(import_drizzle_orm2.eq(settings.key, key)).limit(1);
+  const rows = await db.select().from(settings).where(eq(settings.key, key)).limit(1);
   return rows[0]?.value ?? "";
 }
 async function saveSetting(ctx, key, value) {
   const db = ctx.db();
   if (!value) {
-    await db.delete(settings).where(import_drizzle_orm2.eq(settings.key, key));
+    await db.delete(settings).where(eq(settings.key, key));
     return;
   }
   await db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } });
@@ -14967,13 +9172,13 @@ async function saveSetting(ctx, key, value) {
 async function claimShiftOnce(ctx, key) {
   const db = ctx.db();
   const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  await db.delete(settings).where(import_drizzle_orm2.and(import_drizzle_orm2.sql`key LIKE 'shiftClaim:%'`, import_drizzle_orm2.sql`value < ${cutoff}`));
+  await db.delete(settings).where(and(sql`key LIKE 'shiftClaim:%'`, sql`value < ${cutoff}`));
   const inserted = await db.insert(settings).values({ key, value: new Date().toISOString() }).onConflictDoNothing().returning({ key: settings.key });
   return inserted.length > 0;
 }
 async function releaseShiftClaim(ctx, key) {
   const db = ctx.db();
-  await db.delete(settings).where(import_drizzle_orm2.eq(settings.key, key));
+  await db.delete(settings).where(eq(settings.key, key));
 }
 async function loadDataEpoch(ctx) {
   const existing = await storedSetting(ctx, "dataEpoch");
@@ -15029,11 +9234,11 @@ async function requireBranch(ctx, branchCode, token) {
 }
 async function billWithLines(ctx, billId) {
   const db = ctx.db();
-  const rows = await db.select().from(bills).where(import_drizzle_orm2.eq(bills.id, billId)).limit(1);
+  const rows = await db.select().from(bills).where(eq(bills.id, billId)).limit(1);
   const bill = rows[0];
   if (!bill)
     throw new Error("Order not found.");
-  const lines = await db.select().from(billLines).where(import_drizzle_orm2.eq(billLines.billId, billId)).orderBy(import_drizzle_orm2.asc(billLines.id));
+  const lines = await db.select().from(billLines).where(eq(billLines.billId, billId)).orderBy(asc(billLines.id));
   return toBill(bill, lines);
 }
 function recipeBaseMilli(quantityMilli, unit) {
@@ -15049,13 +9254,13 @@ function recipeBaseMilli(quantityMilli, unit) {
 }
 async function snapshotIngredientUsage(ctx, billId, branchCode) {
   const db = ctx.db();
-  const existing = await db.select({ id: billIngredientUsage.id }).from(billIngredientUsage).where(import_drizzle_orm2.eq(billIngredientUsage.billId, billId)).limit(1);
+  const existing = await db.select({ id: billIngredientUsage.id }).from(billIngredientUsage).where(eq(billIngredientUsage.billId, billId)).limit(1);
   if (existing[0])
     return;
-  const lines = await db.select().from(billLines).where(import_drizzle_orm2.eq(billLines.billId, billId));
+  const lines = await db.select().from(billLines).where(eq(billLines.billId, billId));
   if (lines.length === 0)
     return;
-  const recipes = await db.select().from(itemIngredients).orderBy(import_drizzle_orm2.asc(itemIngredients.itemId), import_drizzle_orm2.asc(itemIngredients.sort), import_drizzle_orm2.asc(itemIngredients.id));
+  const recipes = await db.select().from(itemIngredients).orderBy(asc(itemIngredients.itemId), asc(itemIngredients.sort), asc(itemIngredients.id));
   if (recipes.length === 0)
     return;
   const recipeByItem = new Map;
@@ -15160,7 +9365,7 @@ async function storedClientRefResult(ctx, action, clientRef) {
   if (!clientRef)
     return null;
   const db = ctx.db();
-  const rows = await db.select().from(processedClientRefs).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(processedClientRefs.action, action), import_drizzle_orm2.eq(processedClientRefs.clientRef, clientRef))).limit(1);
+  const rows = await db.select().from(processedClientRefs).where(and(eq(processedClientRefs.action, action), eq(processedClientRefs.clientRef, clientRef))).limit(1);
   const row = rows[0];
   if (!row || !row.resultJson)
     return null;
@@ -15175,7 +9380,7 @@ async function saveClientRefResult(ctx, action, clientRef, result) {
     return;
   const db = ctx.db();
   await db.insert(processedClientRefs).values({ action, clientRef, resultJson: JSON.stringify(result) }).onConflictDoNothing();
-  await db.delete(processedClientRefs).where(import_drizzle_orm2.lt(processedClientRefs.createdAt, new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)));
+  await db.delete(processedClientRefs).where(lt(processedClientRefs.createdAt, new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)));
 }
 function nextOneAmAfter(from) {
   const fromBh = new Date(from.getTime() + BH_OFFSET_MS);
@@ -15186,10 +9391,10 @@ function nextOneAmAfter(from) {
 }
 async function branchBillsHiddenUntilMs(ctx, branch, billRows, now = new Date) {
   const db = ctx.db();
-  const cashOuts = await db.select().from(cashSummaries).where(import_drizzle_orm2.eq(cashSummaries.branchCode, branch.code)).orderBy(import_drizzle_orm2.asc(cashSummaries.id));
+  const cashOuts = await db.select().from(cashSummaries).where(eq(cashSummaries.branchCode, branch.code)).orderBy(asc(cashSummaries.id));
   if (cashOuts.length === 0)
     return 0;
-  const cashIns = await db.select().from(cashMovements).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(cashMovements.branchCode, branch.code), import_drizzle_orm2.eq(cashMovements.kind, "in"))).orderBy(import_drizzle_orm2.asc(cashMovements.id));
+  const cashIns = await db.select().from(cashMovements).where(and(eq(cashMovements.branchCode, branch.code), eq(cashMovements.kind, "in"))).orderBy(asc(cashMovements.id));
   const effectiveMs = (r) => (r.closedAt ?? r.createdAt).getTime();
   let hiddenUntilMs = 0;
   let segmentStartMs = 0;
@@ -15228,8 +9433,8 @@ var shiftStatusSchema = object({
 async function loadShiftStatus(ctx, branch) {
   const db = ctx.db();
   const [lastInRows, lastOutRows, pinHash, shiftCodes] = await Promise.all([
-    db.select().from(cashMovements).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(cashMovements.branchCode, branch.code), import_drizzle_orm2.eq(cashMovements.kind, "in"))).orderBy(import_drizzle_orm2.desc(cashMovements.id)).limit(1),
-    db.select().from(cashSummaries).where(import_drizzle_orm2.eq(cashSummaries.branchCode, branch.code)).orderBy(import_drizzle_orm2.desc(cashSummaries.id)).limit(1),
+    db.select().from(cashMovements).where(and(eq(cashMovements.branchCode, branch.code), eq(cashMovements.kind, "in"))).orderBy(desc(cashMovements.id)).limit(1),
+    db.select().from(cashSummaries).where(eq(cashSummaries.branchCode, branch.code)).orderBy(desc(cashSummaries.id)).limit(1),
     workerPinHash(ctx, branch),
     shiftCodeBundle(ctx)
   ]);
@@ -15241,9 +9446,9 @@ async function loadShiftStatus(ctx, branch) {
   if (afterCashOut) {
     const sinceMs = lastOut ? lastOut.createdAt.getTime() : 0;
     const [agg] = await db.select({
-      sales: import_drizzle_orm2.sql`coalesce(sum(${bills.totalFils}), 0)`,
-      n: import_drizzle_orm2.sql`count(*)`
-    }).from(bills).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(bills.branchCode, branch.code), import_drizzle_orm2.eq(bills.status, "paid"), import_drizzle_orm2.sql`coalesce(${bills.closedAt}, ${bills.createdAt}) > ${sinceMs}`));
+      sales: sql`coalesce(sum(${bills.totalFils}), 0)`,
+      n: sql`count(*)`
+    }).from(bills).where(and(eq(bills.branchCode, branch.code), eq(bills.status, "paid"), sql`coalesce(${bills.closedAt}, ${bills.createdAt}) > ${sinceMs}`));
     shiftSalesFils = agg?.sales ?? 0;
     shiftBills = agg?.n ?? 0;
   }
@@ -15262,8 +9467,8 @@ async function loadShiftStatus(ctx, branch) {
 async function shiftIsOpen(ctx, branch) {
   const db = ctx.db();
   const [lastInRows, lastOutRows] = await Promise.all([
-    db.select({ createdAt: cashMovements.createdAt }).from(cashMovements).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(cashMovements.branchCode, branch.code), import_drizzle_orm2.eq(cashMovements.kind, "in"))).orderBy(import_drizzle_orm2.desc(cashMovements.id)).limit(1),
-    db.select({ createdAt: cashSummaries.createdAt }).from(cashSummaries).where(import_drizzle_orm2.eq(cashSummaries.branchCode, branch.code)).orderBy(import_drizzle_orm2.desc(cashSummaries.id)).limit(1)
+    db.select({ createdAt: cashMovements.createdAt }).from(cashMovements).where(and(eq(cashMovements.branchCode, branch.code), eq(cashMovements.kind, "in"))).orderBy(desc(cashMovements.id)).limit(1),
+    db.select({ createdAt: cashSummaries.createdAt }).from(cashSummaries).where(eq(cashSummaries.branchCode, branch.code)).orderBy(desc(cashSummaries.id)).limit(1)
   ]);
   const lastIn = lastInRows[0];
   const lastOut = lastOutRows[0];
@@ -15283,8 +9488,8 @@ async function shiftWasOpenAt(ctx, branch, at) {
   const db = ctx.db();
   const atMs = at.getTime();
   const [inRows, outRows] = await Promise.all([
-    db.select({ createdAt: cashMovements.createdAt }).from(cashMovements).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(cashMovements.branchCode, branch.code), import_drizzle_orm2.eq(cashMovements.kind, "in"))).orderBy(import_drizzle_orm2.desc(cashMovements.createdAt)).limit(20),
-    db.select({ createdAt: cashSummaries.createdAt }).from(cashSummaries).where(import_drizzle_orm2.eq(cashSummaries.branchCode, branch.code)).orderBy(import_drizzle_orm2.desc(cashSummaries.createdAt)).limit(20)
+    db.select({ createdAt: cashMovements.createdAt }).from(cashMovements).where(and(eq(cashMovements.branchCode, branch.code), eq(cashMovements.kind, "in"))).orderBy(desc(cashMovements.createdAt)).limit(20),
+    db.select({ createdAt: cashSummaries.createdAt }).from(cashSummaries).where(eq(cashSummaries.branchCode, branch.code)).orderBy(desc(cashSummaries.createdAt)).limit(20)
   ]);
   const lastIn = inRows.find((r) => r.createdAt.getTime() <= atMs + 5 * 60 * 1000);
   if (!lastIn)
@@ -15301,7 +9506,7 @@ async function plausibleOfflineCashOutStamp(ctx, branch, value) {
   const now = Date.now();
   if (at.getTime() > now + 2 * 60 * 1000)
     return false;
-  if (at.getTime() < now - 72 * 60 * 60 * 1000)
+  if (at.getTime() < now - 31 * 24 * 60 * 60 * 1000)
     return false;
   return shiftWasOpenAt(ctx, branch, at);
 }
@@ -15412,7 +9617,7 @@ function defaultWorkerPinHash(branchCode) {
 }
 async function workerPinHash(ctx, branch) {
   const db = ctx.db();
-  const rows = await db.select().from(settings).where(import_drizzle_orm2.eq(settings.key, `workerPin:${branch.code}`)).limit(1);
+  const rows = await db.select().from(settings).where(eq(settings.key, `workerPin:${branch.code}`)).limit(1);
   if (rows[0]?.value)
     return rows[0].value;
   return defaultWorkerPinHash(branch.code);
@@ -15604,7 +9809,7 @@ async function shiftCodeBundle(ctx) {
 var MANAGER_SETUP_CODE_HASH = "36d9cce0fae4f0be8fc3394f119e0e277857b0ff583e1bcfdd778bd0e9eccc6f";
 async function storedManagerPasswordHash(ctx) {
   const db = ctx.db();
-  const rows = await db.select().from(settings).where(import_drizzle_orm2.eq(settings.key, "managerPassword")).limit(1);
+  const rows = await db.select().from(settings).where(eq(settings.key, "managerPassword")).limit(1);
   return rows[0]?.value ?? null;
 }
 var MANAGER_DEMO_PASSWORD = "lofty-manager";
@@ -15760,13 +9965,13 @@ function maskIdentifier(identifier) {
 }
 async function securitySetting(ctx, key) {
   const db = ctx.db();
-  const rows = await db.select().from(securityState).where(import_drizzle_orm2.eq(securityState.key, key)).limit(1);
+  const rows = await db.select().from(securityState).where(eq(securityState.key, key)).limit(1);
   return rows[0]?.value ?? "";
 }
 async function saveSecuritySetting(ctx, key, value) {
   const db = ctx.db();
   if (!value) {
-    await db.delete(securityState).where(import_drizzle_orm2.eq(securityState.key, key));
+    await db.delete(securityState).where(eq(securityState.key, key));
     return;
   }
   await db.insert(securityState).values({ key, value }).onConflictDoUpdate({ target: securityState.key, set: { value } });
@@ -15782,7 +9987,7 @@ function loginAttemptKey(role, branchCode = "") {
 }
 async function loginLockRemainingMs(ctx, key) {
   const db = ctx.db();
-  const rows = await db.select().from(loginAttempts).where(import_drizzle_orm2.eq(loginAttempts.attemptKey, key)).limit(1);
+  const rows = await db.select().from(loginAttempts).where(eq(loginAttempts.attemptKey, key)).limit(1);
   const lockedUntil = rows[0]?.lockedUntil;
   if (!lockedUntil)
     return 0;
@@ -15800,7 +10005,7 @@ async function requireLoginNotLocked(ctx, key) {
 async function recordLoginFailure(ctx, args) {
   const key = loginAttemptKey(args.role, args.branchCode ?? "");
   const db = ctx.db();
-  const rows = await db.select().from(loginAttempts).where(import_drizzle_orm2.eq(loginAttempts.attemptKey, key)).limit(1);
+  const rows = await db.select().from(loginAttempts).where(eq(loginAttempts.attemptKey, key)).limit(1);
   const now = new Date;
   const failures = (rows[0]?.failures ?? 0) + 1;
   const locksNow = failures >= LOGIN_MAX_FAILURES;
@@ -15838,7 +10043,7 @@ async function recordLoginFailure(ctx, args) {
 }
 async function recordLoginSuccess(ctx, role, branchCode = "") {
   const db = ctx.db();
-  await db.delete(loginAttempts).where(import_drizzle_orm2.eq(loginAttempts.attemptKey, loginAttemptKey(role, branchCode)));
+  await db.delete(loginAttempts).where(eq(loginAttempts.attemptKey, loginAttemptKey(role, branchCode)));
 }
 function randomHex(bytes) {
   const buf = new Uint8Array(bytes);
@@ -15901,7 +10106,7 @@ async function insertAuthSessionRow(ctx, token, role, branchCode, device) {
   const now = new Date;
   const db = ctx.db();
   const tokenHash = await sha256(`lofty-session-token:${token}`);
-  const existing = await db.select({ id: authSessions.id }).from(authSessions).where(import_drizzle_orm2.eq(authSessions.tokenHash, tokenHash)).limit(1);
+  const existing = await db.select({ id: authSessions.id }).from(authSessions).where(eq(authSessions.tokenHash, tokenHash)).limit(1);
   if (existing.length > 0)
     return;
   await db.insert(authSessions).values({
@@ -15925,7 +10130,7 @@ async function findAuthSession(ctx, token) {
     return null;
   const db = ctx.db();
   const tokenHash = await sha256(`lofty-session-token:${token}`);
-  const rows = await db.select().from(authSessions).where(import_drizzle_orm2.eq(authSessions.tokenHash, tokenHash));
+  const rows = await db.select().from(authSessions).where(eq(authSessions.tokenHash, tokenHash));
   if (rows.some((r) => r.revokedAt))
     return null;
   let row = rows[0];
@@ -15934,7 +10139,7 @@ async function findAuthSession(ctx, token) {
     if (!verified)
       return null;
     await insertAuthSessionRow(ctx, token, verified.role, verified.branchCode, "");
-    const restored = await db.select().from(authSessions).where(import_drizzle_orm2.eq(authSessions.tokenHash, tokenHash)).limit(1);
+    const restored = await db.select().from(authSessions).where(eq(authSessions.tokenHash, tokenHash)).limit(1);
     row = restored[0];
     if (!row)
       return null;
@@ -15943,7 +10148,7 @@ async function findAuthSession(ctx, token) {
   if (row.role === "manager") {
     const autoLock = await managerAutoLockMinutes(ctx);
     if (autoLock > 0 && now.getTime() - row.lastActiveAt.getTime() > autoLock * 60000) {
-      await db.update(authSessions).set({ revokedAt: now }).where(import_drizzle_orm2.eq(authSessions.tokenHash, tokenHash));
+      await db.update(authSessions).set({ revokedAt: now }).where(eq(authSessions.tokenHash, tokenHash));
       await logSecurityEvent(ctx, {
         kind: "session_locked",
         role: "manager",
@@ -15959,7 +10164,7 @@ async function findAuthSession(ctx, token) {
     await db.update(authSessions).set({
       lastSeenAt: now,
       ...renewUntil ? { expiresAt: renewUntil } : {}
-    }).where(import_drizzle_orm2.eq(authSessions.id, row.id));
+    }).where(eq(authSessions.id, row.id));
     row.lastSeenAt = now;
     if (renewUntil)
       row.expiresAt = renewUntil;
@@ -15968,7 +10173,7 @@ async function findAuthSession(ctx, token) {
 }
 async function sessionTokenRevoked(ctx, token) {
   const db = ctx.db();
-  const rows = await db.select({ revokedAt: authSessions.revokedAt }).from(authSessions).where(import_drizzle_orm2.eq(authSessions.tokenHash, await sha256(`lofty-session-token:${token}`)));
+  const rows = await db.select({ revokedAt: authSessions.revokedAt }).from(authSessions).where(eq(authSessions.tokenHash, await sha256(`lofty-session-token:${token}`)));
   return rows.some((r) => r.revokedAt);
 }
 async function revokeSessions(ctx, filter) {
@@ -15985,7 +10190,7 @@ async function revokeSessions(ctx, filter) {
       continue;
     if (filter.exceptId && row.id === filter.exceptId)
       continue;
-    await db.update(authSessions).set({ revokedAt: now }).where(import_drizzle_orm2.eq(authSessions.id, row.id));
+    await db.update(authSessions).set({ revokedAt: now }).where(eq(authSessions.id, row.id));
     count += 1;
   }
   return count;
@@ -16378,7 +10583,7 @@ var INVENTORY_CATALOG_SEED = [
 async function ensureInventoryCatalog(ctx) {
   const db = ctx.db();
   const seeded = await storedSetting(ctx, "inventoryCatalogSeeded");
-  let catalog = await db.select().from(inventoryCatalog).orderBy(import_drizzle_orm2.asc(inventoryCatalog.sort), import_drizzle_orm2.asc(inventoryCatalog.id));
+  let catalog = await db.select().from(inventoryCatalog).orderBy(asc(inventoryCatalog.sort), asc(inventoryCatalog.id));
   if (!seeded && catalog.length === 0) {
     if (INVENTORY_CATALOG_SEED.length > 0)
       await db.insert(inventoryCatalog).values(INVENTORY_CATALOG_SEED.map((item, index) => ({
@@ -16386,7 +10591,7 @@ async function ensureInventoryCatalog(ctx) {
         unit: item.unit,
         sort: index + 1
       })));
-    catalog = await db.select().from(inventoryCatalog).orderBy(import_drizzle_orm2.asc(inventoryCatalog.sort), import_drizzle_orm2.asc(inventoryCatalog.id));
+    catalog = await db.select().from(inventoryCatalog).orderBy(asc(inventoryCatalog.sort), asc(inventoryCatalog.id));
   }
   if (!seeded)
     await saveSetting(ctx, "inventoryCatalogSeeded", "1");
@@ -16410,13 +10615,13 @@ async function ensureInventoryCatalog(ctx) {
 async function ensureStoreStock(ctx) {
   await ensureInventoryCatalog(ctx);
   const db = ctx.db();
-  const catalog = await db.select().from(inventoryCatalog).orderBy(import_drizzle_orm2.asc(inventoryCatalog.sort), import_drizzle_orm2.asc(inventoryCatalog.id));
+  const catalog = await db.select().from(inventoryCatalog).orderBy(asc(inventoryCatalog.sort), asc(inventoryCatalog.id));
   const rows = await db.select().from(storeStockItems);
   const byCatalog = new Map(rows.map((r) => [r.catalogId, r]));
   const catalogIds = new Set(catalog.map((c) => c.id));
   for (const row of rows) {
     if (row.catalogId !== 0 && !catalogIds.has(row.catalogId)) {
-      await db.delete(storeStockItems).where(import_drizzle_orm2.eq(storeStockItems.id, row.id));
+      await db.delete(storeStockItems).where(eq(storeStockItems.id, row.id));
     }
   }
   for (const item of catalog) {
@@ -16432,10 +10637,10 @@ async function ensureStoreStock(ctx) {
         sort: item.sort
       });
     } else if (row.name !== item.name || row.unit !== item.unit || row.sort !== item.sort) {
-      await db.update(storeStockItems).set({ name: item.name, unit: item.unit, sort: item.sort }).where(import_drizzle_orm2.eq(storeStockItems.id, row.id));
+      await db.update(storeStockItems).set({ name: item.name, unit: item.unit, sort: item.sort }).where(eq(storeStockItems.id, row.id));
     }
   }
-  return db.select().from(storeStockItems).orderBy(import_drizzle_orm2.asc(storeStockItems.sort), import_drizzle_orm2.asc(storeStockItems.name));
+  return db.select().from(storeStockItems).orderBy(asc(storeStockItems.sort), asc(storeStockItems.name));
 }
 var storeStockItemSchema = object({
   id: number2(),
@@ -16491,23 +10696,23 @@ function purchaseRequestOut(row) {
 }
 async function branchStockItems(ctx, branchCode) {
   const db = ctx.db();
-  return db.select().from(stockItems).where(import_drizzle_orm2.eq(stockItems.branchCode, branchCode)).orderBy(import_drizzle_orm2.asc(stockItems.sort), import_drizzle_orm2.asc(stockItems.name));
+  return db.select().from(stockItems).where(eq(stockItems.branchCode, branchCode)).orderBy(asc(stockItems.sort), asc(stockItems.name));
 }
 async function findInventorySheet(ctx, branchCode, date) {
   const db = ctx.db();
-  const rows = await db.select().from(dailyInventorySheets).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(dailyInventorySheets.branchCode, branchCode), import_drizzle_orm2.eq(dailyInventorySheets.invDate, date))).limit(1);
+  const rows = await db.select().from(dailyInventorySheets).where(and(eq(dailyInventorySheets.branchCode, branchCode), eq(dailyInventorySheets.invDate, date))).limit(1);
   return rows[0] ?? null;
 }
 async function inventorySheetLines(ctx, sheetId) {
   const db = ctx.db();
-  return db.select().from(dailyInventoryLines).where(import_drizzle_orm2.eq(dailyInventoryLines.sheetId, sheetId)).orderBy(import_drizzle_orm2.asc(dailyInventoryLines.id));
+  return db.select().from(dailyInventoryLines).where(eq(dailyInventoryLines.sheetId, sheetId)).orderBy(asc(dailyInventoryLines.id));
 }
 async function openingMapForItems(ctx, branchCode, date, items2) {
   const db = ctx.db();
   const out = new Map;
-  const prior = await db.select({ id: dailyInventorySheets.id }).from(dailyInventorySheets).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(dailyInventorySheets.branchCode, branchCode), import_drizzle_orm2.eq(dailyInventorySheets.status, "submitted"), import_drizzle_orm2.lt(dailyInventorySheets.invDate, date))).orderBy(import_drizzle_orm2.desc(dailyInventorySheets.invDate));
+  const prior = await db.select({ id: dailyInventorySheets.id }).from(dailyInventorySheets).where(and(eq(dailyInventorySheets.branchCode, branchCode), eq(dailyInventorySheets.status, "submitted"), lt(dailyInventorySheets.invDate, date))).orderBy(desc(dailyInventorySheets.invDate));
   if (prior.length > 0) {
-    const lines = await db.select().from(dailyInventoryLines).where(import_drizzle_orm2.inArray(dailyInventoryLines.sheetId, prior.map((sheet) => sheet.id)));
+    const lines = await db.select().from(dailyInventoryLines).where(inArray(dailyInventoryLines.sheetId, prior.map((sheet) => sheet.id)));
     const linesBySheet = new Map;
     for (const line of lines) {
       const list = linesBySheet.get(line.sheetId) ?? [];
@@ -16547,7 +10752,7 @@ async function openingForItem(ctx, branchCode, date, item) {
 }
 async function listReceivedOrders(ctx, date, branchCode = "") {
   const db = ctx.db();
-  const rows = await db.select().from(inventoryReceipts).where(branchCode ? import_drizzle_orm2.and(import_drizzle_orm2.eq(inventoryReceipts.receiptDate, date), import_drizzle_orm2.eq(inventoryReceipts.branchCode, branchCode)) : import_drizzle_orm2.eq(inventoryReceipts.receiptDate, date)).orderBy(import_drizzle_orm2.desc(inventoryReceipts.id));
+  const rows = await db.select().from(inventoryReceipts).where(branchCode ? and(eq(inventoryReceipts.receiptDate, date), eq(inventoryReceipts.branchCode, branchCode)) : eq(inventoryReceipts.receiptDate, date)).orderBy(desc(inventoryReceipts.id));
   const branches = await loadBranches(ctx);
   const nameByCode = new Map(branches.map((b) => [b.code, b.name]));
   return rows.map((row) => {
@@ -16583,11 +10788,11 @@ async function listReceivedOrders(ctx, date, branchCode = "") {
 async function listSentInventory(ctx, opts) {
   const db = ctx.db();
   const conditions = [
-    ...opts.date ? [import_drizzle_orm2.eq(sentInventory.sendDate, opts.date)] : [],
-    ...opts.branchCode ? [import_drizzle_orm2.eq(sentInventory.branchCode, opts.branchCode)] : [],
-    ...opts.status ? [import_drizzle_orm2.eq(sentInventory.status, opts.status)] : []
+    ...opts.date ? [eq(sentInventory.sendDate, opts.date)] : [],
+    ...opts.branchCode ? [eq(sentInventory.branchCode, opts.branchCode)] : [],
+    ...opts.status ? [eq(sentInventory.status, opts.status)] : []
   ];
-  const rows = await db.select().from(sentInventory).where(conditions.length > 0 ? import_drizzle_orm2.and(...conditions) : undefined).orderBy(import_drizzle_orm2.desc(sentInventory.id));
+  const rows = await db.select().from(sentInventory).where(conditions.length > 0 ? and(...conditions) : undefined).orderBy(desc(sentInventory.id));
   const branches = await loadBranches(ctx);
   const nameByCode = new Map(branches.map((b) => [b.code, b.name]));
   return rows.map((row) => {
@@ -16730,9 +10935,9 @@ async function saveReceivedConfirm(ctx, branch, entries, at = new Date) {
   });
   for (const { item, receivedMilli } of entries) {
     await db.update(stockItems).set({
-      quantityMilli: import_drizzle_orm2.sql`quantity_milli + ${receivedMilli}`,
+      quantityMilli: sql`quantity_milli + ${receivedMilli}`,
       updatedAt: new Date
-    }).where(import_drizzle_orm2.eq(stockItems.id, item.id));
+    }).where(eq(stockItems.id, item.id));
   }
   let sheet = await findInventorySheet(ctx, branch.code, today);
   if (!sheet) {
@@ -16750,7 +10955,7 @@ async function saveReceivedConfirm(ctx, branch, entries, at = new Date) {
         await db.update(dailyInventoryLines).set({
           receivedText: combined,
           receivedMilli: receivedMilliFromText(combined)
-        }).where(import_drizzle_orm2.eq(dailyInventoryLines.id, line.id));
+        }).where(eq(dailyInventoryLines.id, line.id));
       } else {
         const opening = await openingForItem(ctx, branch.code, today, item);
         await db.insert(dailyInventoryLines).values({
@@ -16766,7 +10971,7 @@ async function saveReceivedConfirm(ctx, branch, entries, at = new Date) {
         });
       }
     }
-    await db.update(dailyInventorySheets).set({ updatedAt: new Date }).where(import_drizzle_orm2.eq(dailyInventorySheets.id, sheet.id));
+    await db.update(dailyInventorySheets).set({ updatedAt: new Date }).where(eq(dailyInventorySheets.id, sheet.id));
   }
 }
 async function saveInventorySheet(ctx, branch, date, inputs, mode, submittedBy, managerEdit = false, replay = false, branchEdit = false) {
@@ -16853,12 +11058,12 @@ async function saveInventorySheet(ctx, branch, date, inputs, mode, submittedBy, 
       requiredText
     };
     if (saved) {
-      await db.update(dailyInventoryLines).set(values).where(import_drizzle_orm2.eq(dailyInventoryLines.id, saved.id));
+      await db.update(dailyInventoryLines).set(values).where(eq(dailyInventoryLines.id, saved.id));
     } else {
       await db.insert(dailyInventoryLines).values(values);
     }
     if (mode === "submit" && closingLeading !== null) {
-      await db.update(stockItems).set({ quantityMilli: closingLeading, updatedAt: new Date }).where(import_drizzle_orm2.eq(stockItems.id, item.id));
+      await db.update(stockItems).set({ quantityMilli: closingLeading, updatedAt: new Date }).where(eq(stockItems.id, item.id));
     }
   }
   await db.update(dailyInventorySheets).set(editingSubmitted && existing ? {
@@ -16875,7 +11080,7 @@ async function saveInventorySheet(ctx, branch, date, inputs, mode, submittedBy, 
     editedAt: null,
     editCount: 0,
     updatedAt: new Date
-  }).where(import_drizzle_orm2.eq(dailyInventorySheets.id, sheet.id));
+  }).where(eq(dailyInventorySheets.id, sheet.id));
   ctx.invalidateQueries();
   return buildInventorySheet(ctx, branch, date);
 }
@@ -16928,7 +11133,7 @@ var APPROVAL_KIND_LABELS = {
 };
 async function storedApprovalCodeHash(ctx, kind) {
   const db = ctx.db();
-  const rows = await db.select().from(settings).where(import_drizzle_orm2.eq(settings.key, `managerCode:${kind}`)).limit(1);
+  const rows = await db.select().from(settings).where(eq(settings.key, `managerCode:${kind}`)).limit(1);
   return rows[0]?.value ?? null;
 }
 async function checkApprovalCode(ctx, kind, code) {
@@ -16961,7 +11166,7 @@ async function requireApprovalNotLocked(ctx, kind, branchCode, label) {
 async function recordApprovalFailure(ctx, args) {
   const key = approvalAttemptKey(args.kind, args.branchCode);
   const db = ctx.db();
-  const rows = await db.select().from(loginAttempts).where(import_drizzle_orm2.eq(loginAttempts.attemptKey, key)).limit(1);
+  const rows = await db.select().from(loginAttempts).where(eq(loginAttempts.attemptKey, key)).limit(1);
   const now = new Date;
   const failures = (rows[0]?.failures ?? 0) + 1;
   const locksNow = failures >= APPROVAL_MAX_FAILURES;
@@ -16988,7 +11193,7 @@ async function recordApprovalFailure(ctx, args) {
 }
 async function clearApprovalFailures(ctx, kind, branchCode) {
   const db = ctx.db();
-  await db.delete(loginAttempts).where(import_drizzle_orm2.eq(loginAttempts.attemptKey, approvalAttemptKey(kind, branchCode)));
+  await db.delete(loginAttempts).where(eq(loginAttempts.attemptKey, approvalAttemptKey(kind, branchCode)));
 }
 async function checkApprovalCodeLimited(ctx, kind, branch, code, notDone) {
   if (!code)
@@ -17012,10 +11217,10 @@ async function checkApprovalCodeLimited(ctx, kind, branch, code, notDone) {
 var VOID_APPROVAL_TTL_MS = 15 * 60 * 1000;
 async function loadVoidApproval(ctx, id) {
   const db = ctx.db();
-  const rows = await db.select().from(voidApprovals).where(import_drizzle_orm2.eq(voidApprovals.id, id)).limit(1);
+  const rows = await db.select().from(voidApprovals).where(eq(voidApprovals.id, id)).limit(1);
   const row = rows[0] ?? null;
   if (row && row.kind !== "cashout" && (row.status === "pending" || row.status === "approved") && Date.now() - row.createdAt.getTime() > VOID_APPROVAL_TTL_MS) {
-    await db.update(voidApprovals).set({ status: "expired", dotCount: 0, updatedAt: new Date }).where(import_drizzle_orm2.eq(voidApprovals.id, id));
+    await db.update(voidApprovals).set({ status: "expired", dotCount: 0, updatedAt: new Date }).where(eq(voidApprovals.id, id));
     return { ...row, status: "expired", dotCount: 0 };
   }
   return row;
@@ -17162,7 +11367,7 @@ var topSaleCycleSchema = object({
 });
 async function loadTopSaleCycle(ctx, branches, billRows) {
   const db = ctx.db();
-  const summaryRows = await db.select().from(cashSummaries).orderBy(import_drizzle_orm2.asc(cashSummaries.id));
+  const summaryRows = await db.select().from(cashSummaries).orderBy(asc(cashSummaries.id));
   const cashOutTimes = new Map;
   for (const row of summaryRows) {
     const list = cashOutTimes.get(row.branchCode) ?? [];
@@ -17304,9 +11509,9 @@ async function loadTopSaleCycle(ctx, branches, billRows) {
 }
 async function buildCashSummary(ctx, branch, counted, workerName, untilMs = 0) {
   const db = ctx.db();
-  const lastOutRows = await db.select().from(cashSummaries).where(import_drizzle_orm2.eq(cashSummaries.branchCode, branch.code)).orderBy(import_drizzle_orm2.desc(cashSummaries.id)).limit(1);
+  const lastOutRows = await db.select().from(cashSummaries).where(eq(cashSummaries.branchCode, branch.code)).orderBy(desc(cashSummaries.id)).limit(1);
   const shiftStartMs = lastOutRows[0] ? lastOutRows[0].createdAt.getTime() : 0;
-  const billRows = await db.select().from(bills).where(import_drizzle_orm2.eq(bills.branchCode, branch.code)).orderBy(import_drizzle_orm2.asc(bills.id));
+  const billRows = await db.select().from(bills).where(eq(bills.branchCode, branch.code)).orderBy(asc(bills.id));
   const allLines = await db.select().from(billLines);
   const linesByBill = new Map;
   for (const line of allLines) {
@@ -17332,7 +11537,7 @@ async function buildCashSummary(ctx, branch, counted, workerName, untilMs = 0) {
       payMap.set(part.payment, cur);
     }
   }
-  const movements = await db.select().from(cashMovements).where(import_drizzle_orm2.eq(cashMovements.branchCode, branch.code)).orderBy(import_drizzle_orm2.asc(cashMovements.id));
+  const movements = await db.select().from(cashMovements).where(eq(cashMovements.branchCode, branch.code)).orderBy(asc(cashMovements.id));
   const todayMovements = movements.filter((m) => m.createdAt.getTime() > shiftStartMs && (!untilMs || m.createdAt.getTime() <= untilMs));
   const cashInEntries = todayMovements.filter((m) => m.kind === "in").map((m) => ({
     id: m.id,
@@ -17907,11 +12112,11 @@ async function listDailyBackups(ctx) {
     sizeBytes: dailyBackups.sizeBytes,
     createdAt: dailyBackups.createdAt,
     updatedAt: dailyBackups.updatedAt
-  }).from(dailyBackups).where(import_drizzle_orm2.inArray(dailyBackups.kind, [
+  }).from(dailyBackups).where(inArray(dailyBackups.kind, [
     "daily",
     "weekly",
     "before-restore"
-  ])).orderBy(import_drizzle_orm2.desc(dailyBackups.id));
+  ])).orderBy(desc(dailyBackups.id));
   return rows.map((row) => ({
     id: row.id,
     backupDate: row.backupDate,
@@ -17940,7 +12145,7 @@ async function ensurePeriodBackups(ctx, force) {
   const kinds = ["daily", "weekly"];
   const existingByKind = new Map;
   for (const kind of kinds) {
-    const row = (await db.select().from(dailyBackups).where(import_drizzle_orm2.eq(dailyBackups.backupDate, periods[kind]))).find((r) => r.kind === kind);
+    const row = (await db.select().from(dailyBackups).where(eq(dailyBackups.backupDate, periods[kind]))).find((r) => r.kind === kind);
     if (row)
       existingByKind.set(kind, row);
   }
@@ -17962,7 +12167,7 @@ async function ensurePeriodBackups(ctx, force) {
         totalRecords: backup.totalRecords,
         sizeBytes,
         updatedAt: backup.createdAt
-      }).where(import_drizzle_orm2.eq(dailyBackups.id, existing.id));
+      }).where(eq(dailyBackups.id, existing.id));
       if (kind === "daily") {
         daily = {
           ...existing,
@@ -18114,7 +12319,7 @@ async function restoreBackupTables(ctx, tables, keepToken = "") {
       set: { value: row.value }
     });
   }
-  await db.delete(settings).where(import_drizzle_orm2.sql`key LIKE 'shiftClaim:%'`);
+  await db.delete(settings).where(sql`key LIKE 'shiftClaim:%'`);
   const keep = keepToken ? await findAuthSession(ctx, keepToken) : null;
   await revokeSessions(ctx, { exceptId: keep?.id });
   await logSecurityEvent(ctx, {
@@ -18181,13 +12386,13 @@ async function buildNotifications(ctx, role) {
     }
   };
   if (isManager) {
-    const rows = await db.select().from(voidApprovals).where(import_drizzle_orm2.eq(voidApprovals.status, "pending")).orderBy(import_drizzle_orm2.desc(voidApprovals.id)).limit(30);
+    const rows = await db.select().from(voidApprovals).where(eq(voidApprovals.status, "pending")).orderBy(desc(voidApprovals.id)).limit(30);
     const billIds = [
       ...new Set(rows.map((r) => r.billId).filter((id) => id > 0))
     ];
-    const billRows = billIds.length ? await db.select().from(bills).where(import_drizzle_orm2.inArray(bills.id, billIds)) : [];
+    const billRows = billIds.length ? await db.select().from(bills).where(inArray(bills.id, billIds)) : [];
     const billById = new Map(billRows.map((b) => [b.id, b]));
-    const recentSummaries = await db.select().from(cashSummaries).orderBy(import_drizzle_orm2.desc(cashSummaries.id)).limit(60);
+    const recentSummaries = await db.select().from(cashSummaries).orderBy(desc(cashSummaries.id)).limit(60);
     for (const r of rows) {
       const live = await loadVoidApproval(ctx, r.id);
       if (!live || live.status !== "pending")
@@ -18231,9 +12436,9 @@ async function buildNotifications(ctx, role) {
     }
   }
   if (!isStore) {
-    const approvedRows = await db.select().from(voidApprovals).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(voidApprovals.kind, "cashout"), import_drizzle_orm2.eq(voidApprovals.status, "approved"))).orderBy(import_drizzle_orm2.desc(voidApprovals.id)).limit(20);
+    const approvedRows = await db.select().from(voidApprovals).where(and(eq(voidApprovals.kind, "cashout"), eq(voidApprovals.status, "approved"))).orderBy(desc(voidApprovals.id)).limit(20);
     if (approvedRows.length) {
-      const recentSummaries = await db.select().from(cashSummaries).orderBy(import_drizzle_orm2.desc(cashSummaries.id)).limit(60);
+      const recentSummaries = await db.select().from(cashSummaries).orderBy(desc(cashSummaries.id)).limit(60);
       for (const r of approvedRows) {
         const alreadySaved = recentSummaries.some((sum) => sum.branchCode === r.branchCode && sum.countedFils === r.countedFils && sum.expectedFils === r.expectedFils && sum.differenceFils === r.differenceFils && sum.createdAt.getTime() >= r.createdAt.getTime() - 10 * 60 * 1000);
         if (alreadySaved)
@@ -18271,7 +12476,7 @@ async function buildNotifications(ctx, role) {
       "cashout_offline_review",
       "offline_bill_review"
     ]);
-    const eventRows = await db.select().from(securityEvents).orderBy(import_drizzle_orm2.desc(securityEvents.id)).limit(80);
+    const eventRows = await db.select().from(securityEvents).orderBy(desc(securityEvents.id)).limit(80);
     for (const event of eventRows) {
       if (!securityKinds.has(event.kind))
         continue;
@@ -18335,7 +12540,7 @@ async function buildNotifications(ctx, role) {
     }
   }
   if (!isStore) {
-    const refundRows = await db.select().from(refunds).where(import_drizzle_orm2.ne(refunds.status, "paid")).orderBy(import_drizzle_orm2.desc(refunds.id)).limit(20);
+    const refundRows = await db.select().from(refunds).where(ne(refunds.status, "paid")).orderBy(desc(refunds.id)).limit(20);
     for (const r of refundRows) {
       push({
         id: `refund:${r.id}:${r.status}`,
@@ -18352,7 +12557,7 @@ async function buildNotifications(ctx, role) {
     }
   }
   if (!isStore) {
-    const summaryRows = await db.select().from(cashSummaries).orderBy(import_drizzle_orm2.desc(cashSummaries.id)).limit(60);
+    const summaryRows = await db.select().from(cashSummaries).orderBy(desc(cashSummaries.id)).limit(60);
     const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
     for (const s of summaryRows) {
       if (s.createdAt < weekAgo || s.differenceFils === 0)
@@ -18373,9 +12578,9 @@ async function buildNotifications(ctx, role) {
   }
   if (!isStore) {
     const billRowsToday = [
-      ...await db.select().from(bills).where(import_drizzle_orm2.eq(bills.status, "void")).orderBy(import_drizzle_orm2.desc(bills.id)),
-      ...await db.select().from(bills).where(import_drizzle_orm2.eq(bills.status, "cancelled")).orderBy(import_drizzle_orm2.desc(bills.id)),
-      ...await db.select().from(bills).where(import_drizzle_orm2.eq(bills.status, "open")).orderBy(import_drizzle_orm2.desc(bills.id))
+      ...await db.select().from(bills).where(eq(bills.status, "void")).orderBy(desc(bills.id)),
+      ...await db.select().from(bills).where(eq(bills.status, "cancelled")).orderBy(desc(bills.id)),
+      ...await db.select().from(bills).where(eq(bills.status, "open")).orderBy(desc(bills.id))
     ].filter((b) => b.status === "open" || bahrainDayKey(b.closedAt ?? b.createdAt) === todayKey);
     const todayOf = (b) => bahrainDayKey(b.closedAt ?? b.createdAt) === todayKey;
     const groupBills = (status, kind, title, target) => {
@@ -18414,7 +12619,7 @@ async function buildNotifications(ctx, role) {
     }
   }
   if (!isStore) {
-    const supplierRows = await db.select().from(suppliers).orderBy(import_drizzle_orm2.desc(suppliers.balanceDueFils));
+    const supplierRows = await db.select().from(suppliers).orderBy(desc(suppliers.balanceDueFils));
     const dueRows = supplierRows.filter((s) => s.balanceDueFils > 0);
     if (dueRows.length) {
       const total = dueRows.reduce((sum, s) => sum + s.balanceDueFils, 0);
@@ -18430,7 +12635,7 @@ async function buildNotifications(ctx, role) {
       });
     }
   }
-  const receiptRows = await db.select().from(inventoryReceipts).where(import_drizzle_orm2.eq(inventoryReceipts.receiptDate, todayKey)).orderBy(import_drizzle_orm2.desc(inventoryReceipts.id)).limit(10);
+  const receiptRows = await db.select().from(inventoryReceipts).where(eq(inventoryReceipts.receiptDate, todayKey)).orderBy(desc(inventoryReceipts.id)).limit(10);
   for (const r of receiptRows) {
     push({
       id: `received:${r.id}`,
@@ -18443,7 +12648,7 @@ async function buildNotifications(ctx, role) {
       createdAt: r.createdAt.toISOString()
     });
   }
-  const sentRows = await db.select().from(sentInventory).where(import_drizzle_orm2.eq(sentInventory.status, "sent")).orderBy(import_drizzle_orm2.desc(sentInventory.id)).limit(10);
+  const sentRows = await db.select().from(sentInventory).where(eq(sentInventory.status, "sent")).orderBy(desc(sentInventory.id)).limit(10);
   for (const s of sentRows) {
     push({
       id: `sent-waiting:${s.id}`,
@@ -18457,7 +12662,7 @@ async function buildNotifications(ctx, role) {
       createdAt: s.createdAt.toISOString()
     });
   }
-  const wasteRows = await db.select().from(wasteLog).where(import_drizzle_orm2.eq(wasteLog.wasteDate, todayKey)).orderBy(import_drizzle_orm2.desc(wasteLog.id));
+  const wasteRows = await db.select().from(wasteLog).where(eq(wasteLog.wasteDate, todayKey)).orderBy(desc(wasteLog.id));
   if (wasteRows.length) {
     const total = wasteRows.reduce((sum, w) => sum + w.lossFils, 0);
     push({
@@ -18471,7 +12676,7 @@ async function buildNotifications(ctx, role) {
     });
   }
   if (!isStore) {
-    const expenseRows = await db.select().from(managerExpenses).where(import_drizzle_orm2.eq(managerExpenses.expenseDate, todayKey)).orderBy(import_drizzle_orm2.desc(managerExpenses.id));
+    const expenseRows = await db.select().from(managerExpenses).where(eq(managerExpenses.expenseDate, todayKey)).orderBy(desc(managerExpenses.id));
     if (expenseRows.length) {
       const total = expenseRows.reduce((sum, e) => sum + e.amountFils, 0);
       push({
@@ -18486,9 +12691,9 @@ async function buildNotifications(ctx, role) {
     }
   }
   if (isManager || isStore) {
-    const sheets = await db.select().from(dailyInventorySheets).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(dailyInventorySheets.invDate, todayKey), import_drizzle_orm2.eq(dailyInventorySheets.status, "submitted"))).orderBy(import_drizzle_orm2.desc(dailyInventorySheets.id)).limit(20);
+    const sheets = await db.select().from(dailyInventorySheets).where(and(eq(dailyInventorySheets.invDate, todayKey), eq(dailyInventorySheets.status, "submitted"))).orderBy(desc(dailyInventorySheets.id)).limit(20);
     if (sheets.length) {
-      const lines = await db.select().from(dailyInventoryLines).where(import_drizzle_orm2.inArray(dailyInventoryLines.sheetId, sheets.map((s) => s.id)));
+      const lines = await db.select().from(dailyInventoryLines).where(inArray(dailyInventoryLines.sheetId, sheets.map((s) => s.id)));
       for (const s of sheets) {
         const required = lines.filter((l) => l.sheetId === s.id && (l.requiredMilli > 0 || l.requiredText.trim() !== ""));
         push({
@@ -18559,7 +12764,7 @@ async function buildNotifications(ctx, role) {
         createdAt: new Date(Math.max(...storeLow.map((r) => r.updatedAt.getTime()))).toISOString()
       });
     }
-    const purchaseRows = await db.select().from(purchaseRequests).where(import_drizzle_orm2.ne(purchaseRequests.status, "received")).orderBy(import_drizzle_orm2.desc(purchaseRequests.id)).limit(20);
+    const purchaseRows = await db.select().from(purchaseRequests).where(ne(purchaseRequests.status, "received")).orderBy(desc(purchaseRequests.id)).limit(20);
     for (const p of purchaseRows) {
       push({
         id: `purchase:${p.id}:${p.status}`,
@@ -18575,7 +12780,7 @@ async function buildNotifications(ctx, role) {
   if (isManager) {
     const staffRows = await db.select({ id: staff.id }).from(staff);
     if (staffRows.length) {
-      const markedRows = await db.select({ id: attendance.id }).from(attendance).where(import_drizzle_orm2.eq(attendance.attDate, todayKey));
+      const markedRows = await db.select({ id: attendance.id }).from(attendance).where(eq(attendance.attDate, todayKey));
       if (markedRows.length < staffRows.length) {
         push({
           id: `attendance:${todayKey}:${markedRows.length}`,
@@ -18597,7 +12802,7 @@ async function buildNotifications(ctx, role) {
       sizeBytes: dailyBackups.sizeBytes,
       createdAt: dailyBackups.createdAt,
       updatedAt: dailyBackups.updatedAt
-    }).from(dailyBackups).where(import_drizzle_orm2.inArray(dailyBackups.kind, ["daily", "weekly"])).orderBy(import_drizzle_orm2.desc(dailyBackups.backupDate), import_drizzle_orm2.desc(dailyBackups.id)).limit(40);
+    }).from(dailyBackups).where(inArray(dailyBackups.kind, ["daily", "weekly"])).orderBy(desc(dailyBackups.backupDate), desc(dailyBackups.id)).limit(40);
     const bhNow = new Date(Date.now() + BH_OFFSET_MS);
     const bhMinutes = bhNow.getUTCHours() * 60 + bhNow.getUTCMinutes();
     const dayCollected = bhMinutes >= 23 * 60 + 55;
@@ -18644,7 +12849,7 @@ async function buildNotifications(ctx, role) {
 async function punchBill(ctx, branch, args) {
   const db = ctx.db();
   if (args.clientRef) {
-    const existing = await db.select().from(bills).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(bills.branchCode, branch.code), import_drizzle_orm2.eq(bills.clientRef, args.clientRef))).limit(1);
+    const existing = await db.select().from(bills).where(and(eq(bills.branchCode, branch.code), eq(bills.clientRef, args.clientRef))).limit(1);
     if (existing[0]) {
       if (existing[0].status === "paid")
         await snapshotIngredientUsage(ctx, existing[0].id, branch.code);
@@ -18663,7 +12868,7 @@ async function punchBill(ctx, branch, args) {
   const [billRows, lineRows] = await db.batch([
     db.insert(bills).values({
       branchCode: branch.code,
-      billNo: import_drizzle_orm2.sql`(SELECT COALESCE(MAX(bill_no), ${branch.billBase - 1}) + 1 FROM bills WHERE branch_code = ${branch.code} AND bill_no >= ${branch.billBase} AND bill_no < ${branch.billBase + 1e5})`,
+      billNo: sql`(SELECT COALESCE(MAX(bill_no), ${branch.billBase - 1}) + 1 FROM bills WHERE branch_code = ${branch.code} AND bill_no >= ${branch.billBase} AND bill_no < ${branch.billBase + 1e5})`,
       orderType: args.orderType,
       payment: resolved.label,
       paymentSplits: totalFils > 0 ? JSON.stringify(resolved.splits) : "",
@@ -18682,7 +12887,7 @@ async function punchBill(ctx, branch, args) {
       closedAt: punchedAt
     }).returning(),
     db.insert(billLines).values(args.lines.map((line) => ({
-      billId: import_drizzle_orm2.sql`(SELECT MAX(id) FROM bills WHERE branch_code = ${branch.code})`,
+      billId: sql`(SELECT MAX(id) FROM bills WHERE branch_code = ${branch.code})`,
       itemId: line.itemId,
       name: line.name,
       priceFils: line.priceFils,
@@ -18703,7 +12908,7 @@ var LOAD_TEST_TAG = "LOADTEST-DEMO-20261217";
 async function loadTestStatus(ctx) {
   const db = ctx.db();
   const branches = (await loadBranches(ctx)).filter((b) => b.active);
-  const rows = await db.select().from(bills).where(import_drizzle_orm2.eq(bills.note, LOAD_TEST_TAG));
+  const rows = await db.select().from(bills).where(eq(bills.note, LOAD_TEST_TAG));
   const perBranch = branches.map((branch) => {
     const mine = rows.filter((r) => r.branchCode === branch.code);
     const nos = mine.map((r) => r.billNo);
@@ -18878,7 +13083,7 @@ function branchPersonDay(p) {
 async function loadStaffPunchesAround(ctx, date, branchCode) {
   const db = ctx.db();
   const prevDate = bahrainDayKey(new Date(Date.parse(`${date}T00:00:00Z`) - BH_OFFSET_MS - 86400000));
-  const rows = await db.select().from(staffPunches).where(import_drizzle_orm2.inArray(staffPunches.punchDate, [prevDate, date])).orderBy(import_drizzle_orm2.asc(staffPunches.punchedAt));
+  const rows = await db.select().from(staffPunches).where(inArray(staffPunches.punchDate, [prevDate, date])).orderBy(asc(staffPunches.punchedAt));
   return branchCode ? rows.filter((r) => r.branchCode === branchCode) : rows;
 }
 function punchesByPerson(rows) {
@@ -19125,8 +13330,8 @@ var Actions = {
     }),
     async handler(ctx) {
       const db = ctx.db();
-      const cats = await db.select().from(categories).orderBy(import_drizzle_orm2.asc(categories.sort), import_drizzle_orm2.asc(categories.id));
-      const items2 = await db.select().from(items).orderBy(import_drizzle_orm2.asc(items.categoryId), import_drizzle_orm2.asc(items.sort), import_drizzle_orm2.asc(items.id));
+      const cats = await db.select().from(categories).orderBy(asc(categories.sort), asc(categories.id));
+      const items2 = await db.select().from(items).orderBy(asc(items.categoryId), asc(items.sort), asc(items.id));
       return {
         categories: cats.map((c) => ({ id: c.id, name: c.name })),
         items: items2.map((i) => ({
@@ -19223,7 +13428,7 @@ var Actions = {
     async handler(ctx, args) {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
       const db = ctx.db();
-      const allRows = await db.select().from(bills).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(bills.branchCode, branch.code), import_drizzle_orm2.ne(bills.status, "open"), import_drizzle_orm2.ne(bills.status, "cancelled"))).orderBy(import_drizzle_orm2.desc(bills.id));
+      const allRows = await db.select().from(bills).where(and(eq(bills.branchCode, branch.code), ne(bills.status, "open"), ne(bills.status, "cancelled"))).orderBy(desc(bills.id));
       const hiddenUntilMs = await branchBillsHiddenUntilMs(ctx, branch, allRows);
       const visibleFrom = new Date(hiddenUntilMs);
       const toDay = bahrainDayKey(new Date);
@@ -19268,7 +13473,7 @@ var Actions = {
       const db = ctx.db();
       if (args.id <= 0 && !args.billClientRef)
         throw new Error("This bill cannot be identified. Refresh Bills and tap Void Bill on the real bill.");
-      const rows = await db.select().from(bills).where(import_drizzle_orm2.and(args.id > 0 ? import_drizzle_orm2.eq(bills.id, args.id) : import_drizzle_orm2.eq(bills.clientRef, args.billClientRef), import_drizzle_orm2.eq(bills.branchCode, branch.code))).limit(1);
+      const rows = await db.select().from(bills).where(and(args.id > 0 ? eq(bills.id, args.id) : eq(bills.clientRef, args.billClientRef), eq(bills.branchCode, branch.code))).limit(1);
       const bill = rows[0];
       if (!bill)
         throw new Error(args.id > 0 ? "Bill not found. Bill was not voided." : "This bill is still on this device — sync first, then void it.");
@@ -19296,9 +13501,9 @@ var Actions = {
         status: "void",
         closedAt: new Date,
         voidReason: reasonOption
-      }).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(bills.id, bill.id), import_drizzle_orm2.eq(bills.branchCode, branch.code), import_drizzle_orm2.eq(bills.status, "paid")));
+      }).where(and(eq(bills.id, bill.id), eq(bills.branchCode, branch.code), eq(bills.status, "paid")));
       if (args.approvalId > 0) {
-        await db.update(voidApprovals).set({ status: "done", dotCount: 0, updatedAt: new Date }).where(import_drizzle_orm2.eq(voidApprovals.id, args.approvalId));
+        await db.update(voidApprovals).set({ status: "done", dotCount: 0, updatedAt: new Date }).where(eq(voidApprovals.id, args.approvalId));
       }
       await logSecurityEvent(ctx, {
         kind: "void_bill",
@@ -19333,7 +13538,7 @@ var Actions = {
       const db = ctx.db();
       if (args.billId <= 0 && !args.billClientRef)
         throw new Error("This bill cannot be identified. Refresh Bills and tap Void Bill on the real bill.");
-      const billRows = await db.select().from(bills).where(import_drizzle_orm2.and(args.billId > 0 ? import_drizzle_orm2.eq(bills.id, args.billId) : import_drizzle_orm2.eq(bills.clientRef, args.billClientRef), import_drizzle_orm2.eq(bills.branchCode, branch.code))).limit(1);
+      const billRows = await db.select().from(bills).where(and(args.billId > 0 ? eq(bills.id, args.billId) : eq(bills.clientRef, args.billClientRef), eq(bills.branchCode, branch.code))).limit(1);
       const bill = billRows[0];
       if (!bill)
         throw new Error(args.billId > 0 ? "Bill not found." : "This bill is still on this device — sync first, then send the request.");
@@ -19343,11 +13548,11 @@ var Actions = {
       if (bill.status !== "paid" && bill.status !== "open") {
         throw new Error(bill.status === "void" ? "This bill is already void." : "This order is already cancelled.");
       }
-      const existing = await db.select().from(voidApprovals).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(voidApprovals.branchCode, branch.code), import_drizzle_orm2.eq(voidApprovals.billId, bill.id))).orderBy(import_drizzle_orm2.desc(voidApprovals.id)).limit(1);
+      const existing = await db.select().from(voidApprovals).where(and(eq(voidApprovals.branchCode, branch.code), eq(voidApprovals.billId, bill.id))).orderBy(desc(voidApprovals.id)).limit(1);
       const live = existing[0] ? await loadVoidApproval(ctx, existing[0].id) : null;
       if (live && (live.status === "pending" || live.status === "approved")) {
         if (bill.status === "paid" && args.reasonOption && args.reasonOption !== live.reasonOption) {
-          await db.update(voidApprovals).set({ reasonOption: args.reasonOption, updatedAt: new Date }).where(import_drizzle_orm2.eq(voidApprovals.id, live.id));
+          await db.update(voidApprovals).set({ reasonOption: args.reasonOption, updatedAt: new Date }).where(eq(voidApprovals.id, live.id));
           ctx.invalidateQueries();
         }
         return {
@@ -19409,7 +13614,7 @@ var Actions = {
         throw new Error("Cash is exact — no manager code needed. Press Cash Out.");
       }
       const db = ctx.db();
-      const existing = await db.select().from(voidApprovals).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(voidApprovals.branchCode, branch.code), import_drizzle_orm2.eq(voidApprovals.kind, "cashout"))).orderBy(import_drizzle_orm2.desc(voidApprovals.id)).limit(1);
+      const existing = await db.select().from(voidApprovals).where(and(eq(voidApprovals.branchCode, branch.code), eq(voidApprovals.kind, "cashout"))).orderBy(desc(voidApprovals.id)).limit(1);
       const live = existing[0] ? await loadVoidApproval(ctx, existing[0].id) : null;
       if (live && (live.status === "pending" || live.status === "approved")) {
         if (live.countedFils === summary.countedFils && live.expectedFils === summary.expectedCashFils && live.differenceFils === summary.differenceFils) {
@@ -19421,7 +13626,7 @@ var Actions = {
               reasonOption: nextOption,
               ...live.status === "pending" && !live.managerReason.trim() ? { createdAt: new Date } : {},
               updatedAt: new Date
-            }).where(import_drizzle_orm2.eq(voidApprovals.id, live.id));
+            }).where(eq(voidApprovals.id, live.id));
             ctx.invalidateQueries();
           }
           return {
@@ -19435,7 +13640,7 @@ var Actions = {
             reasonOption: nextOption
           };
         }
-        await db.update(voidApprovals).set({ status: "cancelled", dotCount: 0, updatedAt: new Date }).where(import_drizzle_orm2.eq(voidApprovals.id, live.id));
+        await db.update(voidApprovals).set({ status: "cancelled", dotCount: 0, updatedAt: new Date }).where(eq(voidApprovals.id, live.id));
       }
       const reason = args.reason || (live && (live.status === "pending" || live.status === "approved" || live.status === "expired") ? live.managerReason : "");
       if (!reason.trim()) {
@@ -19512,11 +13717,11 @@ var Actions = {
     async handler(ctx, args) {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
       const db = ctx.db();
-      const rows = await db.select().from(voidApprovals).where(import_drizzle_orm2.eq(voidApprovals.id, args.id)).limit(1);
+      const rows = await db.select().from(voidApprovals).where(eq(voidApprovals.id, args.id)).limit(1);
       if (rows[0]?.kind === "cashout") {
         throw new Error("Cash Out short/over cannot be cancelled from the branch. The screen stays waiting until the manager enters the correct code or refuses it in the Manager section.");
       }
-      await db.update(voidApprovals).set({ status: "cancelled", dotCount: 0, updatedAt: new Date }).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(voidApprovals.id, args.id), import_drizzle_orm2.eq(voidApprovals.branchCode, branch.code), import_drizzle_orm2.eq(voidApprovals.status, "pending")));
+      await db.update(voidApprovals).set({ status: "cancelled", dotCount: 0, updatedAt: new Date }).where(and(eq(voidApprovals.id, args.id), eq(voidApprovals.branchCode, branch.code), eq(voidApprovals.status, "pending")));
       ctx.invalidateQueries();
       return { ok: true };
     }
@@ -19547,7 +13752,7 @@ var Actions = {
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
       const db = ctx.db();
-      const rows = await db.select().from(voidApprovals).where(import_drizzle_orm2.eq(voidApprovals.status, "pending")).orderBy(import_drizzle_orm2.desc(voidApprovals.id)).limit(20);
+      const rows = await db.select().from(voidApprovals).where(eq(voidApprovals.status, "pending")).orderBy(desc(voidApprovals.id)).limit(20);
       const requests = [];
       for (const r of rows) {
         const live = await loadVoidApproval(ctx, r.id);
@@ -19577,7 +13782,7 @@ var Actions = {
           });
           continue;
         }
-        const billRows = await db.select().from(bills).where(import_drizzle_orm2.eq(bills.id, r.billId)).limit(1);
+        const billRows = await db.select().from(bills).where(eq(bills.id, r.billId)).limit(1);
         const bill = billRows[0];
         if (!bill || bill.status !== "paid" && bill.status !== "open")
           continue;
@@ -19719,7 +13924,7 @@ var Actions = {
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
       const db = ctx.db();
-      await db.update(voidApprovals).set({ dotCount: args.dotCount, updatedAt: new Date }).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(voidApprovals.id, args.id), import_drizzle_orm2.eq(voidApprovals.status, "pending")));
+      await db.update(voidApprovals).set({ dotCount: args.dotCount, updatedAt: new Date }).where(and(eq(voidApprovals.id, args.id), eq(voidApprovals.status, "pending")));
       return { ok: true };
     }
   }),
@@ -19747,13 +13952,13 @@ var Actions = {
       }
       let kind = "cashout";
       if (row.kind === "bill") {
-        const billRows = await db.select().from(bills).where(import_drizzle_orm2.eq(bills.id, row.billId)).limit(1);
+        const billRows = await db.select().from(bills).where(eq(bills.id, row.billId)).limit(1);
         kind = billRows[0]?.status === "open" ? "cancel" : "void";
       }
       await requireApprovalNotLocked(ctx, kind, row.branchCode, APPROVAL_KIND_LABELS[kind]);
       const correct = await checkApprovalCode(ctx, kind, args.code);
       if (!correct) {
-        await db.update(voidApprovals).set({ dotCount: 0, updatedAt: new Date }).where(import_drizzle_orm2.eq(voidApprovals.id, args.id));
+        await db.update(voidApprovals).set({ dotCount: 0, updatedAt: new Date }).where(eq(voidApprovals.id, args.id));
         const branches = await loadBranches(ctx);
         const { lockMs, triesLeft } = await recordApprovalFailure(ctx, {
           kind,
@@ -19770,7 +13975,7 @@ var Actions = {
         status: isOfflineReview ? "done" : "approved",
         dotCount: 0,
         updatedAt: new Date
-      }).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(voidApprovals.id, args.id), import_drizzle_orm2.eq(voidApprovals.status, "pending"))).returning({ id: voidApprovals.id });
+      }).where(and(eq(voidApprovals.id, args.id), eq(voidApprovals.status, "pending"))).returning({ id: voidApprovals.id });
       if (approvedRows.length === 0) {
         throw new Error("This request is no longer waiting. The worker must press Void Bill / Cancel / Cash Out again.");
       }
@@ -19796,7 +14001,7 @@ var Actions = {
       await requireManager(ctx, args.token);
       const db = ctx.db();
       const row = await loadVoidApproval(ctx, args.id);
-      await db.update(voidApprovals).set({ status: "rejected", dotCount: 0, updatedAt: new Date }).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(voidApprovals.id, args.id), import_drizzle_orm2.eq(voidApprovals.status, "pending")));
+      await db.update(voidApprovals).set({ status: "rejected", dotCount: 0, updatedAt: new Date }).where(and(eq(voidApprovals.id, args.id), eq(voidApprovals.status, "pending")));
       if (row && row.status === "pending") {
         const label = row.kind === "cashout" ? "Cash Out (Short / Over)" : "Void Bill / Running Order Cancel";
         await logSecurityEvent(ctx, {
@@ -19871,7 +14076,7 @@ var Actions = {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
       const db = ctx.db();
       const { fromDay, toDay } = periodRange(args.period);
-      const rows = await db.select().from(bills).where(import_drizzle_orm2.eq(bills.branchCode, branch.code)).orderBy(import_drizzle_orm2.asc(bills.id));
+      const rows = await db.select().from(bills).where(eq(bills.branchCode, branch.code)).orderBy(asc(bills.id));
       const paid = rows.filter((r) => r.status === "paid");
       const dayOf = (r) => bahrainDayKey(r.closedAt ?? r.createdAt);
       const todayKey = bahrainDayKey(new Date);
@@ -19935,7 +14140,7 @@ var Actions = {
       const countShift = (list, which) => list.filter((r) => paidBillSalesShift(r) === which).length;
       let shiftSegment = today;
       if (shift.shiftPending) {
-        const lastOutRows = await db.select().from(cashSummaries).where(import_drizzle_orm2.eq(cashSummaries.branchCode, branch.code)).orderBy(import_drizzle_orm2.desc(cashSummaries.id)).limit(1);
+        const lastOutRows = await db.select().from(cashSummaries).where(eq(cashSummaries.branchCode, branch.code)).orderBy(desc(cashSummaries.id)).limit(1);
         const sinceMs = lastOutRows[0]?.createdAt.getTime() ?? 0;
         shiftSegment = paid.filter((r) => (r.closedAt ?? r.createdAt).getTime() > sinceMs);
       }
@@ -19994,7 +14199,7 @@ var Actions = {
       const branch = await requireBranchForCashReplay(ctx, args.branchCode, args.token, args.clientCreatedAt, args.clientRef);
       const db = ctx.db();
       if (args.clientRef) {
-        const existing = await db.select().from(bills).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(bills.branchCode, branch.code), import_drizzle_orm2.eq(bills.clientRef, args.clientRef))).limit(1);
+        const existing = await db.select().from(bills).where(and(eq(bills.branchCode, branch.code), eq(bills.clientRef, args.clientRef))).limit(1);
         if (existing[0])
           return { bill: await billWithLines(ctx, existing[0].id) };
       }
@@ -20045,7 +14250,7 @@ var Actions = {
     async handler(ctx, args) {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
       const db = ctx.db();
-      const rows = await db.select().from(bills).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(bills.branchCode, branch.code), import_drizzle_orm2.eq(bills.status, "open"))).orderBy(import_drizzle_orm2.desc(bills.id)).limit(500);
+      const rows = await db.select().from(bills).where(and(eq(bills.branchCode, branch.code), eq(bills.status, "open"))).orderBy(desc(bills.id)).limit(500);
       const lines = await db.select().from(billLines);
       const byBill = new Map;
       for (const line of lines) {
@@ -20069,7 +14274,7 @@ var Actions = {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
       await requirePickupDashboardOn(ctx, branch);
       const db = ctx.db();
-      const allRows = await db.select().from(bills).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(bills.branchCode, branch.code), import_drizzle_orm2.ne(bills.status, "open"), import_drizzle_orm2.ne(bills.status, "cancelled"))).orderBy(import_drizzle_orm2.desc(bills.id));
+      const allRows = await db.select().from(bills).where(and(eq(bills.branchCode, branch.code), ne(bills.status, "open"), ne(bills.status, "cancelled"))).orderBy(desc(bills.id));
       const hiddenUntilMs = await branchBillsHiddenUntilMs(ctx, branch, allRows);
       const rows = allRows.filter((r) => r.status === "paid" && PICKUP_ORDER_TYPES.includes(r.orderType) && (r.pickupStatus !== "picked_up" || (r.closedAt ?? r.createdAt).getTime() > hiddenUntilMs)).slice(0, 200);
       const lines = await db.select().from(billLines);
@@ -20109,14 +14314,14 @@ var Actions = {
         return doneV285;
       await requirePickupDashboardOn(ctx, branch);
       const db = ctx.db();
-      const rows = await db.select().from(bills).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(bills.id, args.id), import_drizzle_orm2.eq(bills.branchCode, branch.code))).limit(1);
+      const rows = await db.select().from(bills).where(and(eq(bills.id, args.id), eq(bills.branchCode, branch.code))).limit(1);
       const bill = rows[0];
       if (!bill || bill.status !== "paid" || !PICKUP_ORDER_TYPES.includes(bill.orderType)) {
         throw new Error("This order is not a paid pickup order of this branch. Refresh the Pickup Dashboard.");
       }
       const now = new Date;
       if (args.status === "ready" && bill.pickupStatus === "") {
-        await db.update(bills).set({ pickupStatus: "ready", pickupReadyAt: now }).where(import_drizzle_orm2.eq(bills.id, bill.id));
+        await db.update(bills).set({ pickupStatus: "ready", pickupReadyAt: now }).where(eq(bills.id, bill.id));
         ctx.invalidateQueries();
         const resultV285 = { ok: true, id: bill.id, pickupStatus: "ready" };
         await saveClientRefResult(ctx, "setPickupStatus", args.clientRef, resultV285);
@@ -20127,7 +14332,7 @@ var Actions = {
           pickupStatus: "picked_up",
           pickupReadyAt: bill.pickupReadyAt ?? now,
           pickupDoneAt: now
-        }).where(import_drizzle_orm2.eq(bills.id, bill.id));
+        }).where(eq(bills.id, bill.id));
         ctx.invalidateQueries();
         const resultV285 = { ok: true, id: bill.id, pickupStatus: "picked_up" };
         await saveClientRefResult(ctx, "setPickupStatus", args.clientRef, resultV285);
@@ -20162,7 +14367,7 @@ var Actions = {
       const branch = await requireBranchForCashReplay(ctx, args.branchCode, args.token, args.clientCreatedAt, args.clientRef || args.orderClientRef);
       const db = ctx.db();
       if (args.clientRef) {
-        const existing = await db.select().from(bills).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(bills.branchCode, branch.code), import_drizzle_orm2.eq(bills.clientRef, args.clientRef), import_drizzle_orm2.eq(bills.status, "paid"))).limit(1);
+        const existing = await db.select().from(bills).where(and(eq(bills.branchCode, branch.code), eq(bills.clientRef, args.clientRef), eq(bills.status, "paid"))).limit(1);
         if (existing[0]) {
           await snapshotIngredientUsage(ctx, existing[0].id, branch.code);
           return { bill: await billWithLines(ctx, existing[0].id) };
@@ -20171,10 +14376,10 @@ var Actions = {
       const gateOpen = await cashEntryGate(ctx, branch, args.clientCreatedAt, args.clientRef || args.orderClientRef);
       if (args.id <= 0 && !args.orderClientRef)
         throw new Error("This order is not open anymore. Refresh Running Orders.");
-      const rows = await db.select().from(bills).where(import_drizzle_orm2.and(args.id > 0 ? import_drizzle_orm2.eq(bills.id, args.id) : import_drizzle_orm2.eq(bills.clientRef, args.orderClientRef), import_drizzle_orm2.eq(bills.branchCode, branch.code), import_drizzle_orm2.eq(bills.status, "open"))).limit(1);
+      const rows = await db.select().from(bills).where(and(args.id > 0 ? eq(bills.id, args.id) : eq(bills.clientRef, args.orderClientRef), eq(bills.branchCode, branch.code), eq(bills.status, "open"))).limit(1);
       const order = rows[0];
       if (!order) {
-        const doneRows = await db.select().from(bills).where(import_drizzle_orm2.and(args.id > 0 ? import_drizzle_orm2.eq(bills.id, args.id) : import_drizzle_orm2.eq(bills.clientRef, args.orderClientRef), import_drizzle_orm2.eq(bills.branchCode, branch.code), import_drizzle_orm2.eq(bills.status, "paid"))).limit(1);
+        const doneRows = await db.select().from(bills).where(and(args.id > 0 ? eq(bills.id, args.id) : eq(bills.clientRef, args.orderClientRef), eq(bills.branchCode, branch.code), eq(bills.status, "paid"))).limit(1);
         if (doneRows[0]) {
           await snapshotIngredientUsage(ctx, doneRows[0].id, branch.code);
           return { bill: await billWithLines(ctx, doneRows[0].id) };
@@ -20189,11 +14394,11 @@ var Actions = {
         paymentSplits: order.totalFils > 0 ? JSON.stringify(resolved.splits) : "",
         paidFils: resolved.paidFils,
         changeFils: resolved.changeFils,
-        billNo: import_drizzle_orm2.sql`(SELECT COALESCE(MAX(bill_no), ${branch.billBase - 1}) + 1 FROM bills WHERE branch_code = ${branch.code} AND bill_no >= ${branch.billBase} AND bill_no < ${branch.billBase + 1e5})`,
+        billNo: sql`(SELECT COALESCE(MAX(bill_no), ${branch.billBase - 1}) + 1 FROM bills WHERE branch_code = ${branch.code} AND bill_no >= ${branch.billBase} AND bill_no < ${branch.billBase + 1e5})`,
         clientRef: args.clientRef || order.clientRef,
         shift: salesShiftOfDate(settledAt),
         closedAt: settledAt
-      }).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(bills.id, order.id), import_drizzle_orm2.eq(bills.branchCode, branch.code), import_drizzle_orm2.eq(bills.status, "open"))).returning({ id: bills.id });
+      }).where(and(eq(bills.id, order.id), eq(bills.branchCode, branch.code), eq(bills.status, "open"))).returning({ id: bills.id });
       if (settledRows.length === 0) {
         await snapshotIngredientUsage(ctx, order.id, branch.code);
         return { bill: await billWithLines(ctx, order.id) };
@@ -20224,7 +14429,7 @@ var Actions = {
       const orderRef = args.orderClientRef || args.billClientRef;
       if (args.id <= 0 && !orderRef)
         throw new Error("This order cannot be identified. Refresh Running Orders and tap Cancel on the real order.");
-      const anyRows = await db.select().from(bills).where(import_drizzle_orm2.and(args.id > 0 ? import_drizzle_orm2.eq(bills.id, args.id) : import_drizzle_orm2.eq(bills.clientRef, orderRef), import_drizzle_orm2.eq(bills.branchCode, branch.code))).limit(1);
+      const anyRows = await db.select().from(bills).where(and(args.id > 0 ? eq(bills.id, args.id) : eq(bills.clientRef, orderRef), eq(bills.branchCode, branch.code))).limit(1);
       const orderId = anyRows[0]?.id ?? 0;
       if (anyRows[0]?.status === "cancelled")
         return { ok: true };
@@ -20238,7 +14443,7 @@ var Actions = {
       } else if (!await checkApprovalCodeLimited(ctx, "cancel", branch, args.managerPassword, "Order was not cancelled — only the manager can cancel a running order.")) {
         throw new Error("Running Order Cancel code is required. Order was not cancelled — only the manager can cancel a running order.");
       }
-      const rows = await db.select().from(bills).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(bills.id, orderId), import_drizzle_orm2.eq(bills.branchCode, branch.code), import_drizzle_orm2.eq(bills.status, "open"))).limit(1);
+      const rows = await db.select().from(bills).where(and(eq(bills.id, orderId), eq(bills.branchCode, branch.code), eq(bills.status, "open"))).limit(1);
       if (!rows[0]) {
         throw new Error("This order is not open anymore. Refresh Running Orders.");
       }
@@ -20246,9 +14451,9 @@ var Actions = {
         status: "cancelled",
         closedAt: new Date,
         voidReason: args.reason
-      }).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(bills.id, orderId), import_drizzle_orm2.eq(bills.branchCode, branch.code), import_drizzle_orm2.eq(bills.status, "open")));
+      }).where(and(eq(bills.id, orderId), eq(bills.branchCode, branch.code), eq(bills.status, "open")));
       if (args.approvalId > 0) {
-        await db.update(voidApprovals).set({ status: "done", dotCount: 0, updatedAt: new Date }).where(import_drizzle_orm2.eq(voidApprovals.id, args.approvalId));
+        await db.update(voidApprovals).set({ status: "done", dotCount: 0, updatedAt: new Date }).where(eq(voidApprovals.id, args.approvalId));
       }
       await logSecurityEvent(ctx, {
         kind: "cancel_order",
@@ -20273,13 +14478,13 @@ var Actions = {
     }),
     response: object({ ok: boolean2() }),
     async handler(ctx, args) {
-      const branch = await requireBranch(ctx, args.branchCode, args.token);
+      const branch = await requireBranchForCashReplay(ctx, args.branchCode, args.token, args.clientCreatedAt, args.clientRef || args.billClientRef);
       const doneV283 = await storedClientRefResult(ctx, "settleBill", args.clientRef);
       if (doneV283)
         return doneV283;
       await requireCashInForEntry(ctx, branch, args.clientCreatedAt);
       const db = ctx.db();
-      const rows = await db.select().from(bills).where(import_drizzle_orm2.and(args.billClientRef ? import_drizzle_orm2.eq(bills.clientRef, args.billClientRef) : import_drizzle_orm2.eq(bills.id, args.id), import_drizzle_orm2.eq(bills.branchCode, branch.code))).limit(1);
+      const rows = await db.select().from(bills).where(and(args.billClientRef ? eq(bills.clientRef, args.billClientRef) : eq(bills.id, args.id), eq(bills.branchCode, branch.code))).limit(1);
       const bill = rows[0];
       if (!bill)
         throw new Error("Bill not found.");
@@ -20303,7 +14508,7 @@ var Actions = {
       await db.update(bills).set({
         payment: merged.map((part) => part.payment).join(" + "),
         paymentSplits: JSON.stringify(merged)
-      }).where(import_drizzle_orm2.eq(bills.id, bill.id));
+      }).where(eq(bills.id, bill.id));
       ctx.invalidateQueries();
       const resultV283 = { ok: true };
       await saveClientRefResult(ctx, "settleBill", args.clientRef, resultV283);
@@ -20321,7 +14526,7 @@ var Actions = {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
       const db = ctx.db();
       const now = new Date;
-      const rows = await db.select().from(branchPresence).where(import_drizzle_orm2.eq(branchPresence.branchCode, branch.code)).limit(1);
+      const rows = await db.select().from(branchPresence).where(eq(branchPresence.branchCode, branch.code)).limit(1);
       const prev = rows[0];
       if (args.state === "logout") {
         const values = {
@@ -20333,7 +14538,7 @@ var Actions = {
           updatedAt: now
         };
         if (prev) {
-          await db.update(branchPresence).set(values).where(import_drizzle_orm2.eq(branchPresence.branchCode, branch.code));
+          await db.update(branchPresence).set(values).where(eq(branchPresence.branchCode, branch.code));
         } else {
           await db.insert(branchPresence).values(values);
         }
@@ -20349,7 +14554,7 @@ var Actions = {
         updatedAt: now
       };
       if (prev) {
-        await db.update(branchPresence).set(values).where(import_drizzle_orm2.eq(branchPresence.branchCode, branch.code));
+        await db.update(branchPresence).set(values).where(eq(branchPresence.branchCode, branch.code));
       } else {
         await db.insert(branchPresence).values(values);
       }
@@ -20694,7 +14899,7 @@ var Actions = {
       const db = ctx.db();
       const todayKey = bahrainDayKey(new Date);
       const { fromDay, toDay } = periodRange(args.period);
-      const billRows = await db.select().from(bills).orderBy(import_drizzle_orm2.desc(bills.id));
+      const billRows = await db.select().from(bills).orderBy(desc(bills.id));
       const paidToday = billRows.filter((r) => r.status === "paid" && bahrainDayKey(r.closedAt ?? r.createdAt) === todayKey);
       const paidPeriod = billRows.filter((r) => {
         if (r.status !== "paid")
@@ -20989,8 +15194,8 @@ var Actions = {
       const db = ctx.db();
       const todayKey = bahrainDayKey(new Date);
       const [billRows, movementRows, allBranches] = await Promise.all([
-        db.select().from(bills).orderBy(import_drizzle_orm2.desc(bills.id)),
-        db.select().from(cashMovements).orderBy(import_drizzle_orm2.desc(cashMovements.id)),
+        db.select().from(bills).orderBy(desc(bills.id)),
+        db.select().from(cashMovements).orderBy(desc(cashMovements.id)),
         loadBranches(ctx)
       ]);
       const effectiveAt = (r) => r.closedAt ?? r.createdAt;
@@ -21157,7 +15362,7 @@ var Actions = {
         const key = bahrainDayKey(r.createdAt);
         return key >= fromDay && key <= toDay;
       });
-      const periodLines = paidPeriod.length ? await db.select().from(billLines).where(import_drizzle_orm2.inArray(billLines.billId, paidPeriod.map((r) => r.id))) : [];
+      const periodLines = paidPeriod.length ? await db.select().from(billLines).where(inArray(billLines.billId, paidPeriod.map((r) => r.id))) : [];
       const topMap = new Map;
       for (const line of periodLines) {
         const name = line.name.trim() || "Item";
@@ -21383,7 +15588,7 @@ var Actions = {
         orders: list.length,
         vatFils: list.reduce((sum, r) => sum + r.vatFils, 0)
       });
-      const lines = paid.length ? await db.select().from(billLines).where(import_drizzle_orm2.inArray(billLines.billId, paid.map((r) => r.id))) : [];
+      const lines = paid.length ? await db.select().from(billLines).where(inArray(billLines.billId, paid.map((r) => r.id))) : [];
       const byBill = new Map;
       for (const line of lines) {
         const list = byBill.get(line.billId) ?? [];
@@ -21554,7 +15759,7 @@ var Actions = {
         return key >= fromDay && key <= toDay;
       });
       const billBranch = new Map(paid.map((r) => [r.id, r.branchCode]));
-      const lines = paid.length ? await db.select().from(billLines).where(import_drizzle_orm2.inArray(billLines.billId, paid.map((r) => r.id))) : [];
+      const lines = paid.length ? await db.select().from(billLines).where(inArray(billLines.billId, paid.map((r) => r.id))) : [];
       const addLine = (map, line) => {
         const name = line.name.trim() || "Item";
         const row = map.get(name) ?? {
@@ -21650,14 +15855,14 @@ var Actions = {
       const billById = new Map(paid.map((r) => [r.id, r]));
       const paidRefundByBill = new Map;
       if (paid.length > 0) {
-        const refundRows = await db.select().from(refunds).where(import_drizzle_orm2.eq(refunds.status, "paid"));
+        const refundRows = await db.select().from(refunds).where(eq(refunds.status, "paid"));
         for (const refund of refundRows) {
           if (!billById.has(refund.billId))
             continue;
           paidRefundByBill.set(refund.billId, (paidRefundByBill.get(refund.billId) ?? 0) + refund.amountFils);
         }
       }
-      const usageRows = paid.length ? await db.select().from(billIngredientUsage).where(import_drizzle_orm2.inArray(billIngredientUsage.billId, paid.map((r) => r.id))) : [];
+      const usageRows = paid.length ? await db.select().from(billIngredientUsage).where(inArray(billIngredientUsage.billId, paid.map((r) => r.id))) : [];
       const byIngredient = new Map;
       const countedBills = new Set;
       for (const row of usageRows) {
@@ -22107,7 +16312,7 @@ var Actions = {
       if (doneV285)
         return doneV285;
       const db = ctx.db();
-      await db.delete(managerExpenses).where(import_drizzle_orm2.eq(managerExpenses.id, args.id));
+      await db.delete(managerExpenses).where(eq(managerExpenses.id, args.id));
       ctx.invalidateQueries();
       const resultV285 = { ok: true };
       await saveClientRefResult(ctx, "deleteManagerExpense", args.clientRef, resultV285);
@@ -22139,7 +16344,7 @@ var Actions = {
       const now = new Date;
       const date = bahrainDayKey(now);
       const graceMin = await loadStaffLateGraceMin(ctx);
-      const staffRows = await db.select().from(staff).where(import_drizzle_orm2.eq(staff.branchCode, branch.code)).orderBy(import_drizzle_orm2.asc(staff.name));
+      const staffRows = await db.select().from(staff).where(eq(staff.branchCode, branch.code)).orderBy(asc(staff.name));
       const punchRows = await loadStaffPunchesAround(ctx, date, branch.code);
       const byPerson = punchesByPerson(punchRows);
       const people = staffRows.map((r) => staffPersonDay({
@@ -22211,7 +16416,7 @@ var Actions = {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
       const db = ctx.db();
       if (args.clientRef) {
-        const existing = await db.select().from(staffPunches).where(import_drizzle_orm2.eq(staffPunches.clientRef, args.clientRef)).limit(1);
+        const existing = await db.select().from(staffPunches).where(eq(staffPunches.clientRef, args.clientRef)).limit(1);
         const dup = existing[0];
         if (dup) {
           return {
@@ -22227,7 +16432,7 @@ var Actions = {
       let name = args.staffName.trim().replace(/\s+/g, " ");
       let staffId = args.staffId;
       if (staffId === 0 && name) {
-        const staffRows = await db.select().from(staff).where(import_drizzle_orm2.eq(staff.branchCode, branch.code));
+        const staffRows = await db.select().from(staff).where(eq(staff.branchCode, branch.code));
         const match = staffRows.find((r) => sameRecordName(r.name, name));
         if (match) {
           staffId = match.id;
@@ -22235,7 +16440,7 @@ var Actions = {
         }
       }
       if (staffId > 0) {
-        const rows = await db.select().from(staff).where(import_drizzle_orm2.eq(staff.id, staffId)).limit(1);
+        const rows = await db.select().from(staff).where(eq(staff.id, staffId)).limit(1);
         const member = rows[0];
         if (!member || member.branchCode !== branch.code) {
           throw new Error("This staff member is not in this branch staff list. Choose a name from the list.");
@@ -22245,7 +16450,7 @@ var Actions = {
         throw new Error("Choose a staff name first, then tap Punch In.");
       }
       const at = clientDate(args.clientCreatedAt);
-      const recent = staffId > 0 ? await db.select().from(staffPunches).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(staffPunches.branchCode, branch.code), import_drizzle_orm2.eq(staffPunches.staffId, staffId))).orderBy(import_drizzle_orm2.desc(staffPunches.punchedAt)).limit(5) : await db.select().from(staffPunches).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(staffPunches.branchCode, branch.code), import_drizzle_orm2.eq(staffPunches.staffId, 0))).orderBy(import_drizzle_orm2.desc(staffPunches.punchedAt)).limit(2000);
+      const recent = staffId > 0 ? await db.select().from(staffPunches).where(and(eq(staffPunches.branchCode, branch.code), eq(staffPunches.staffId, staffId))).orderBy(desc(staffPunches.punchedAt)).limit(5) : await db.select().from(staffPunches).where(and(eq(staffPunches.branchCode, branch.code), eq(staffPunches.staffId, 0))).orderBy(desc(staffPunches.punchedAt)).limit(2000);
       const last = recent.find((r) => staffId > 0 ? r.staffId === staffId : sameRecordName(r.staffName, name));
       const openFresh = last?.action === "in" && at.getTime() - last.punchedAt.getTime() <= 24 * 60 * 60 * 1000 && at.getTime() >= last.punchedAt.getTime() - 5 * 60 * 1000;
       const samePunchAlreadySaved = !!args.clientCreatedAt && !!last && last.action === args.action && Math.abs(at.getTime() - last.punchedAt.getTime()) <= 15 * 60 * 1000;
@@ -22308,7 +16513,7 @@ var Actions = {
       await requireManager(ctx, args.token);
       const allBranches = await loadBranches(ctx);
       const db = ctx.db();
-      const rows = await db.select().from(staff).orderBy(import_drizzle_orm2.asc(staff.name));
+      const rows = await db.select().from(staff).orderBy(asc(staff.name));
       return {
         totalStaff: rows.length,
         totalSalaryFils: rows.reduce((s, r) => s + r.salaryFils, 0),
@@ -22369,10 +16574,10 @@ var Actions = {
         dutyEnd: args.dutyEnd.trim()
       };
       if (args.id > 0) {
-        const existing = await db.select().from(staff).where(import_drizzle_orm2.eq(staff.id, args.id)).limit(1);
+        const existing = await db.select().from(staff).where(eq(staff.id, args.id)).limit(1);
         if (!existing[0])
           throw new Error("Staff member not found.");
-        await db.update(staff).set(values).where(import_drizzle_orm2.eq(staff.id, args.id));
+        await db.update(staff).set(values).where(eq(staff.id, args.id));
         ctx.invalidateQueries();
         const resultV284 = { ok: true, id: args.id };
         await saveClientRefResult(ctx, "saveManagerStaff", args.clientRef, resultV284);
@@ -22399,9 +16604,9 @@ var Actions = {
       if (doneV285)
         return doneV285;
       const db = ctx.db();
-      await db.delete(attendance).where(import_drizzle_orm2.eq(attendance.staffId, args.id));
-      await db.delete(staffPunches).where(import_drizzle_orm2.eq(staffPunches.staffId, args.id));
-      await db.delete(staff).where(import_drizzle_orm2.eq(staff.id, args.id));
+      await db.delete(attendance).where(eq(attendance.staffId, args.id));
+      await db.delete(staffPunches).where(eq(staffPunches.staffId, args.id));
+      await db.delete(staff).where(eq(staff.id, args.id));
       ctx.invalidateQueries();
       const resultV285 = { ok: true };
       await saveClientRefResult(ctx, "deleteManagerStaff", args.clientRef, resultV285);
@@ -22463,8 +16668,8 @@ var Actions = {
       const allBranches = await loadBranches(ctx);
       const date = requireDayKey(args.date, "staff check-in");
       const db = ctx.db();
-      const staffRows = await db.select().from(staff).orderBy(import_drizzle_orm2.asc(staff.name));
-      const marks = await db.select().from(attendance).where(import_drizzle_orm2.eq(attendance.attDate, date));
+      const staffRows = await db.select().from(staff).orderBy(asc(staff.name));
+      const marks = await db.select().from(attendance).where(eq(attendance.attDate, date));
       const byStaff = new Map(marks.map((m) => [m.staffId, m.status]));
       const graceMin = await loadStaffLateGraceMin(ctx);
       const now = new Date;
@@ -22565,7 +16770,7 @@ var Actions = {
       const db = ctx.db();
       const staffRows = await db.select().from(staff);
       const staffById = new Map(staffRows.map((r) => [r.id, r]));
-      const existing = await db.select().from(attendance).where(import_drizzle_orm2.eq(attendance.attDate, date));
+      const existing = await db.select().from(attendance).where(eq(attendance.attDate, date));
       const existingByStaff = new Map(existing.map((m) => [m.staffId, m]));
       let saved = 0;
       const marksByStaff = new Map;
@@ -22581,7 +16786,7 @@ var Actions = {
             status: mark.status,
             branchCode: member.branchCode,
             updatedAt: new Date
-          }).where(import_drizzle_orm2.eq(attendance.id, row.id));
+          }).where(eq(attendance.id, row.id));
         } else {
           await db.insert(attendance).values({
             staffId: member.id,
@@ -22644,7 +16849,7 @@ var Actions = {
       await ensureInventoryCatalog(ctx);
       const allBranches = await loadBranches(ctx);
       const db = ctx.db();
-      const rows = await db.select().from(stockItems).orderBy(import_drizzle_orm2.asc(stockItems.branchCode), import_drizzle_orm2.asc(stockItems.sort), import_drizzle_orm2.asc(stockItems.name));
+      const rows = await db.select().from(stockItems).orderBy(asc(stockItems.branchCode), asc(stockItems.sort), asc(stockItems.name));
       const items2 = rows.map((r) => ({
         id: r.id,
         name: r.name,
@@ -22702,18 +16907,18 @@ var Actions = {
         }
       }
       if (args.id > 0) {
-        const existing = await db.select().from(stockItems).where(import_drizzle_orm2.eq(stockItems.id, args.id)).limit(1);
+        const existing = await db.select().from(stockItems).where(eq(stockItems.id, args.id)).limit(1);
         const row = existing[0];
         if (!row)
           throw new Error("Stock item not found.");
         if (row.catalogId > 0) {
-          await db.update(inventoryCatalog).set({ name: args.name.trim(), unit: args.unit, updatedAt: new Date }).where(import_drizzle_orm2.eq(inventoryCatalog.id, row.catalogId));
-          await db.update(stockItems).set({ name: args.name.trim(), unit: args.unit, updatedAt: new Date }).where(import_drizzle_orm2.eq(stockItems.catalogId, row.catalogId));
+          await db.update(inventoryCatalog).set({ name: args.name.trim(), unit: args.unit, updatedAt: new Date }).where(eq(inventoryCatalog.id, row.catalogId));
+          await db.update(stockItems).set({ name: args.name.trim(), unit: args.unit, updatedAt: new Date }).where(eq(stockItems.catalogId, row.catalogId));
           await db.update(stockItems).set({
             quantityMilli: args.quantityMilli,
             lowLimitMilli: args.lowLimitMilli,
             updatedAt: new Date
-          }).where(import_drizzle_orm2.eq(stockItems.id, args.id));
+          }).where(eq(stockItems.id, args.id));
         } else {
           await db.update(stockItems).set({
             name: args.name.trim(),
@@ -22722,7 +16927,7 @@ var Actions = {
             unit: args.unit,
             lowLimitMilli: args.lowLimitMilli,
             updatedAt: new Date
-          }).where(import_drizzle_orm2.eq(stockItems.id, args.id));
+          }).where(eq(stockItems.id, args.id));
         }
         ctx.invalidateQueries();
         const resultV284 = { ok: true, id: args.id };
@@ -22785,14 +16990,14 @@ var Actions = {
       if (args.deltaMilli === 0)
         throw new Error("Quantity change is zero.");
       const db = ctx.db();
-      const rows = await db.select().from(stockItems).where(import_drizzle_orm2.eq(stockItems.id, args.id)).limit(1);
+      const rows = await db.select().from(stockItems).where(eq(stockItems.id, args.id)).limit(1);
       const row = rows[0];
       if (!row)
         throw new Error("Stock item not found.");
       const updated = await db.update(stockItems).set({
-        quantityMilli: import_drizzle_orm2.sql`MAX(0, quantity_milli + ${args.deltaMilli})`,
+        quantityMilli: sql`MAX(0, quantity_milli + ${args.deltaMilli})`,
         updatedAt: new Date
-      }).where(import_drizzle_orm2.eq(stockItems.id, args.id)).returning({ quantityMilli: stockItems.quantityMilli });
+      }).where(eq(stockItems.id, args.id)).returning({ quantityMilli: stockItems.quantityMilli });
       const quantityMilli = updated[0]?.quantityMilli ?? row.quantityMilli;
       ctx.invalidateQueries();
       const resultV283 = { ok: true, quantityMilli };
@@ -22815,7 +17020,7 @@ var Actions = {
       if (doneV283)
         return doneV283;
       const db = ctx.db();
-      const rows = await db.select().from(stockItems).where(import_drizzle_orm2.eq(stockItems.id, args.id)).limit(1);
+      const rows = await db.select().from(stockItems).where(eq(stockItems.id, args.id)).limit(1);
       const row = rows[0];
       if (!row)
         throw new Error("Stock item not found.");
@@ -22825,24 +17030,24 @@ var Actions = {
         throw new Error("Today's Daily Inventory for this branch is already submitted and locked. Ask the manager to reopen it before adding received stock.");
       }
       const updatedStock = await db.update(stockItems).set({
-        quantityMilli: import_drizzle_orm2.sql`quantity_milli + ${args.receivedMilli}`,
+        quantityMilli: sql`quantity_milli + ${args.receivedMilli}`,
         updatedAt: new Date
-      }).where(import_drizzle_orm2.eq(stockItems.id, args.id)).returning({ quantityMilli: stockItems.quantityMilli });
+      }).where(eq(stockItems.id, args.id)).returning({ quantityMilli: stockItems.quantityMilli });
       const quantityMilli = updatedStock[0]?.quantityMilli ?? row.quantityMilli + args.receivedMilli;
       if (sheet) {
         const lines = await inventorySheetLines(ctx, sheet.id);
         const line = lines.find((l) => l.stockItemId === row.id);
         if (line) {
           const updatedLine = await db.update(dailyInventoryLines).set({
-            receivedMilli: import_drizzle_orm2.sql`received_milli + ${args.receivedMilli}`
-          }).where(import_drizzle_orm2.eq(dailyInventoryLines.id, line.id)).returning({
+            receivedMilli: sql`received_milli + ${args.receivedMilli}`
+          }).where(eq(dailyInventoryLines.id, line.id)).returning({
             receivedMilli: dailyInventoryLines.receivedMilli
           });
           const receivedMilli = updatedLine[0]?.receivedMilli ?? line.receivedMilli + args.receivedMilli;
           const written = savedLineTexts(line).receivedText;
           await db.update(dailyInventoryLines).set({
             receivedText: !written.trim() || pureQuantityMilli(written) !== null ? qtyMilliLabel(receivedMilli) : `${written} + ${qtyMilliLabel(args.receivedMilli)}`
-          }).where(import_drizzle_orm2.eq(dailyInventoryLines.id, line.id));
+          }).where(eq(dailyInventoryLines.id, line.id));
         } else {
           const branch = await requireBranchCode(ctx, row.branchCode, "stock item");
           const opening = await openingForItem(ctx, branch.code, today, row);
@@ -22858,7 +17063,7 @@ var Actions = {
             closingMilli: null
           });
         }
-        await db.update(dailyInventorySheets).set({ updatedAt: new Date }).where(import_drizzle_orm2.eq(dailyInventorySheets.id, sheet.id));
+        await db.update(dailyInventorySheets).set({ updatedAt: new Date }).where(eq(dailyInventorySheets.id, sheet.id));
       }
       ctx.invalidateQueries();
       const resultV283 = { ok: true, quantityMilli };
@@ -22876,15 +17081,15 @@ var Actions = {
       if (doneV284)
         return doneV284;
       const db = ctx.db();
-      const rows = await db.select().from(stockItems).where(import_drizzle_orm2.eq(stockItems.id, args.id)).limit(1);
+      const rows = await db.select().from(stockItems).where(eq(stockItems.id, args.id)).limit(1);
       const row = rows[0];
       if (!row)
         throw new Error("Stock item not found.");
       if (row.catalogId > 0) {
-        await db.delete(stockItems).where(import_drizzle_orm2.eq(stockItems.catalogId, row.catalogId));
-        await db.delete(inventoryCatalog).where(import_drizzle_orm2.eq(inventoryCatalog.id, row.catalogId));
+        await db.delete(stockItems).where(eq(stockItems.catalogId, row.catalogId));
+        await db.delete(inventoryCatalog).where(eq(inventoryCatalog.id, row.catalogId));
       } else {
-        await db.delete(stockItems).where(import_drizzle_orm2.eq(stockItems.id, args.id));
+        await db.delete(stockItems).where(eq(stockItems.id, args.id));
       }
       ctx.invalidateQueries();
       const resultV284 = { ok: true };
@@ -22911,7 +17116,7 @@ var Actions = {
       if (!storeView)
         await requireFinance(ctx, args.token);
       const db = ctx.db();
-      const rows = await db.select().from(suppliers).orderBy(import_drizzle_orm2.asc(suppliers.name));
+      const rows = await db.select().from(suppliers).orderBy(asc(suppliers.name));
       return {
         totalBalanceDueFils: storeView ? 0 : rows.reduce((s, r) => s + r.balanceDueFils, 0),
         suppliers: rows.map((r) => ({
@@ -22958,10 +17163,10 @@ var Actions = {
         balanceDueFils: args.balanceDueFils
       };
       if (args.id > 0) {
-        const existing = await db.select().from(suppliers).where(import_drizzle_orm2.eq(suppliers.id, args.id)).limit(1);
+        const existing = await db.select().from(suppliers).where(eq(suppliers.id, args.id)).limit(1);
         if (!existing[0])
           throw new Error("Supplier not found.");
-        await db.update(suppliers).set(values).where(import_drizzle_orm2.eq(suppliers.id, args.id));
+        await db.update(suppliers).set(values).where(eq(suppliers.id, args.id));
         ctx.invalidateQueries();
         const resultV284 = { ok: true, id: args.id };
         await saveClientRefResult(ctx, "saveManagerSupplier", args.clientRef, resultV284);
@@ -22984,7 +17189,7 @@ var Actions = {
       if (doneV285)
         return doneV285;
       const db = ctx.db();
-      await db.delete(suppliers).where(import_drizzle_orm2.eq(suppliers.id, args.id));
+      await db.delete(suppliers).where(eq(suppliers.id, args.id));
       ctx.invalidateQueries();
       const resultV285 = { ok: true };
       await saveClientRefResult(ctx, "deleteManagerSupplier", args.clientRef, resultV285);
@@ -23089,7 +17294,7 @@ var Actions = {
       if (doneV285)
         return doneV285;
       const db = ctx.db();
-      await db.delete(wasteLog).where(import_drizzle_orm2.eq(wasteLog.id, args.id));
+      await db.delete(wasteLog).where(eq(wasteLog.id, args.id));
       ctx.invalidateQueries();
       const resultV285 = { ok: true };
       await saveClientRefResult(ctx, "deleteManagerWaste", args.clientRef, resultV285);
@@ -23219,7 +17424,7 @@ var Actions = {
       }
       await ensureInventoryCatalog(ctx);
       const db = ctx.db();
-      const rows = await db.select().from(sentInventory).where(import_drizzle_orm2.eq(sentInventory.id, args.dispatchId)).limit(1);
+      const rows = await db.select().from(sentInventory).where(eq(sentInventory.id, args.dispatchId)).limit(1);
       const dispatch = rows[0];
       if (!dispatch || dispatch.branchCode !== branch.code) {
         throw new Error("This Sent Inventory is not for this branch. Refresh and try again.");
@@ -23267,7 +17472,7 @@ var Actions = {
           });
         }
       }
-      const claimed = await db.update(sentInventory).set({ status: "received", receivedAt: new Date }).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(sentInventory.id, dispatch.id), import_drizzle_orm2.eq(sentInventory.status, "sent"))).returning({ id: sentInventory.id });
+      const claimed = await db.update(sentInventory).set({ status: "received", receivedAt: new Date }).where(and(eq(sentInventory.id, dispatch.id), eq(sentInventory.status, "sent"))).returning({ id: sentInventory.id });
       if (claimed.length === 0) {
         const resultV289 = {
           sheet: await buildInventorySheet(ctx, branch, bahrainDayKey(new Date))
@@ -23469,9 +17674,9 @@ var Actions = {
       const giveBack = async () => {
         for (const t of taken) {
           const back = await db.update(storeStockItems).set({
-            quantityMilli: import_drizzle_orm2.sql`quantity_milli + ${t.quantityMilli}`,
+            quantityMilli: sql`quantity_milli + ${t.quantityMilli}`,
             updatedAt: new Date
-          }).where(import_drizzle_orm2.eq(storeStockItems.id, t.id)).returning({
+          }).where(eq(storeStockItems.id, t.id)).returning({
             quantityMilli: storeStockItems.quantityMilli,
             unit: storeStockItems.unit
           });
@@ -23479,21 +17684,21 @@ var Actions = {
           if (backRow)
             await db.update(storeStockItems).set({
               quantityText: `${qtyMilliLabel(backRow.quantityMilli)} ${backRow.unit}`
-            }).where(import_drizzle_orm2.eq(storeStockItems.id, t.id));
+            }).where(eq(storeStockItems.id, t.id));
         }
       };
       for (const { row, quantityMilli } of merged.values()) {
         const updated = await db.update(storeStockItems).set({
-          quantityMilli: import_drizzle_orm2.sql`quantity_milli - ${quantityMilli}`,
+          quantityMilli: sql`quantity_milli - ${quantityMilli}`,
           updatedAt: new Date
-        }).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(storeStockItems.id, row.id), import_drizzle_orm2.sql`quantity_milli >= ${quantityMilli}`)).returning({ quantityMilli: storeStockItems.quantityMilli });
+        }).where(and(eq(storeStockItems.id, row.id), sql`quantity_milli >= ${quantityMilli}`)).returning({ quantityMilli: storeStockItems.quantityMilli });
         if (updated.length === 0) {
           await giveBack();
           throw new Error(`Store has only ${qtyMilliLabel(row.quantityMilli)} ${row.unit} of ${row.name} — ${qtyMilliLabel(quantityMilli)} ${row.unit} cannot be sent to Lofty ${branch.name} Branch. Add stock in Store Stock first (+ Add), then send. Nothing was sent.`);
         }
         taken.push({ id: row.id, quantityMilli });
         const leftMilli = updated[0]?.quantityMilli ?? 0;
-        await db.update(storeStockItems).set({ quantityText: `${qtyMilliLabel(leftMilli)} ${row.unit}` }).where(import_drizzle_orm2.eq(storeStockItems.id, row.id));
+        await db.update(storeStockItems).set({ quantityText: `${qtyMilliLabel(leftMilli)} ${row.unit}` }).where(eq(storeStockItems.id, row.id));
       }
       const items2 = [...merged.values()].map(({ row, quantityText, quantityMilli }) => ({
         storeStockItemId: row.id,
@@ -23574,7 +17779,7 @@ var Actions = {
         return doneV283;
       await ensureStoreStock(ctx);
       const db = ctx.db();
-      const rows = await db.select().from(storeStockItems).where(import_drizzle_orm2.eq(storeStockItems.id, args.id)).limit(1);
+      const rows = await db.select().from(storeStockItems).where(eq(storeStockItems.id, args.id)).limit(1);
       const row = rows[0];
       if (!row)
         throw new Error("Store Stock item not found. Refresh and try again.");
@@ -23594,19 +17799,19 @@ var Actions = {
           quantityText,
           lowLimitMilli,
           updatedAt: new Date
-        }).where(import_drizzle_orm2.eq(storeStockItems.id, row.id));
+        }).where(eq(storeStockItems.id, row.id));
       } else {
         const updated = await db.update(storeStockItems).set({
-          quantityMilli: args.mode === "add" ? import_drizzle_orm2.sql`quantity_milli + ${milli}` : import_drizzle_orm2.sql`quantity_milli - ${milli}`,
+          quantityMilli: args.mode === "add" ? sql`quantity_milli + ${milli}` : sql`quantity_milli - ${milli}`,
           lowLimitMilli,
           updatedAt: new Date
-        }).where(args.mode === "add" ? import_drizzle_orm2.eq(storeStockItems.id, row.id) : import_drizzle_orm2.and(import_drizzle_orm2.eq(storeStockItems.id, row.id), import_drizzle_orm2.sql`quantity_milli >= ${milli}`)).returning({ quantityMilli: storeStockItems.quantityMilli });
+        }).where(args.mode === "add" ? eq(storeStockItems.id, row.id) : and(eq(storeStockItems.id, row.id), sql`quantity_milli >= ${milli}`)).returning({ quantityMilli: storeStockItems.quantityMilli });
         if (updated.length === 0) {
           throw new Error(`Store has only ${qtyMilliLabel(row.quantityMilli)} ${row.unit} of ${row.name} — that much cannot be sent. Check the Store Stock quantity first.`);
         }
         quantityMilli = updated[0]?.quantityMilli ?? row.quantityMilli;
         quantityText = `${qtyMilliLabel(quantityMilli)} ${row.unit}`;
-        await db.update(storeStockItems).set({ quantityText }).where(import_drizzle_orm2.eq(storeStockItems.id, row.id));
+        await db.update(storeStockItems).set({ quantityText }).where(eq(storeStockItems.id, row.id));
       }
       ctx.invalidateQueries();
       const resultV283 = {
@@ -23685,7 +17890,7 @@ var Actions = {
     async handler(ctx, args) {
       await requireStoreOrManager(ctx, args.token);
       const db = ctx.db();
-      const rows = await db.select().from(purchaseRequests).orderBy(import_drizzle_orm2.desc(purchaseRequests.id));
+      const rows = await db.select().from(purchaseRequests).orderBy(desc(purchaseRequests.id));
       const rank = { pending: 0, ordered: 1, received: 2 };
       rows.sort((a, b) => rank[a.status] - rank[b.status] || b.id - a.id);
       return {
@@ -23718,7 +17923,7 @@ var Actions = {
       let itemName = args.itemName.trim();
       let unit = args.unit;
       if (args.catalogId > 0) {
-        const rows = await db.select().from(inventoryCatalog).where(import_drizzle_orm2.eq(inventoryCatalog.id, args.catalogId)).limit(1);
+        const rows = await db.select().from(inventoryCatalog).where(eq(inventoryCatalog.id, args.catalogId)).limit(1);
         const item = rows[0];
         if (!item) {
           throw new Error("That item is not in the inventory list. Refresh and choose again.");
@@ -23768,7 +17973,7 @@ var Actions = {
       if (doneV284)
         return doneV284;
       const db = ctx.db();
-      const rows = await db.select().from(purchaseRequests).where(import_drizzle_orm2.eq(purchaseRequests.id, args.id)).limit(1);
+      const rows = await db.select().from(purchaseRequests).where(eq(purchaseRequests.id, args.id)).limit(1);
       const row = rows[0];
       if (!row)
         throw new Error("Purchase Required item not found. Refresh and try again.");
@@ -23778,9 +17983,9 @@ var Actions = {
         return resultV284;
       }
       if (args.status === "received") {
-        const claimed = await db.update(purchaseRequests).set({ status: "received", receivedAt: new Date, updatedAt: new Date }).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(purchaseRequests.id, row.id), import_drizzle_orm2.ne(purchaseRequests.status, "received"))).returning({ id: purchaseRequests.id });
+        const claimed = await db.update(purchaseRequests).set({ status: "received", receivedAt: new Date, updatedAt: new Date }).where(and(eq(purchaseRequests.id, row.id), ne(purchaseRequests.status, "received"))).returning({ id: purchaseRequests.id });
         if (claimed.length === 0) {
-          const fresh = await db.select().from(purchaseRequests).where(import_drizzle_orm2.eq(purchaseRequests.id, row.id)).limit(1);
+          const fresh = await db.select().from(purchaseRequests).where(eq(purchaseRequests.id, row.id)).limit(1);
           const resultV289 = {
             request: purchaseRequestOut(fresh[0] ?? { ...row, status: "received" })
           };
@@ -23791,15 +17996,15 @@ var Actions = {
         const existing = row.catalogId > 0 ? storeRows.find((r) => r.catalogId === row.catalogId) : storeRows.find((r) => r.catalogId === 0 && r.name.trim().toLowerCase() === row.itemName.trim().toLowerCase() && r.unit === row.unit);
         if (existing) {
           const updated = await db.update(storeStockItems).set({
-            quantityMilli: import_drizzle_orm2.sql`quantity_milli + ${row.quantityMilli}`,
+            quantityMilli: sql`quantity_milli + ${row.quantityMilli}`,
             updatedAt: new Date
-          }).where(import_drizzle_orm2.eq(storeStockItems.id, existing.id)).returning({
+          }).where(eq(storeStockItems.id, existing.id)).returning({
             quantityMilli: storeStockItems.quantityMilli
           });
           const quantityMilli = updated[0]?.quantityMilli ?? existing.quantityMilli + row.quantityMilli;
           await db.update(storeStockItems).set({
             quantityText: `${qtyMilliLabel(quantityMilli)} ${existing.unit}`
-          }).where(import_drizzle_orm2.eq(storeStockItems.id, existing.id));
+          }).where(eq(storeStockItems.id, existing.id));
         } else {
           await db.insert(storeStockItems).values({
             catalogId: row.catalogId,
@@ -23816,7 +18021,7 @@ var Actions = {
         status: args.status,
         receivedAt: args.status === "received" ? new Date : row.receivedAt,
         updatedAt: new Date
-      }).where(import_drizzle_orm2.eq(purchaseRequests.id, row.id));
+      }).where(eq(purchaseRequests.id, row.id));
       ctx.invalidateQueries();
       const resultV284 = {
         request: purchaseRequestOut({
@@ -23843,14 +18048,14 @@ var Actions = {
       if (doneV284)
         return doneV284;
       const db = ctx.db();
-      const rows = await db.select().from(purchaseRequests).where(import_drizzle_orm2.eq(purchaseRequests.id, args.id)).limit(1);
+      const rows = await db.select().from(purchaseRequests).where(eq(purchaseRequests.id, args.id)).limit(1);
       const row = rows[0];
       if (!row)
         throw new Error("Purchase Required item not found. Refresh and try again.");
       if (row.status === "received") {
         throw new Error(`${row.itemName} is already Received — it cannot be deleted.`);
       }
-      await db.delete(purchaseRequests).where(import_drizzle_orm2.eq(purchaseRequests.id, row.id));
+      await db.delete(purchaseRequests).where(eq(purchaseRequests.id, row.id));
       ctx.invalidateQueries();
       const resultV284 = { ok: true };
       await saveClientRefResult(ctx, "deletePurchaseRequest", args.clientRef, resultV284);
@@ -23910,7 +18115,7 @@ var Actions = {
         editedAt: null,
         editCount: 0,
         updatedAt: new Date
-      }).where(import_drizzle_orm2.eq(dailyInventorySheets.id, sheet.id));
+      }).where(eq(dailyInventorySheets.id, sheet.id));
       ctx.invalidateQueries();
       const resultV284 = { sheet: await buildInventorySheet(ctx, branch, date) };
       await saveClientRefResult(ctx, "reopenDailyInventory", args.clientRef, resultV284);
@@ -23953,7 +18158,7 @@ var Actions = {
       const { fromDay, toDay } = periodRange(args.period);
       const inPeriod = (key) => key >= fromDay && key <= toDay;
       const db = ctx.db();
-      const expenseRows = (await db.select().from(managerExpenses).orderBy(import_drizzle_orm2.desc(managerExpenses.id))).filter((e) => inPeriod(e.expenseDate));
+      const expenseRows = (await db.select().from(managerExpenses).orderBy(desc(managerExpenses.id))).filter((e) => inPeriod(e.expenseDate));
       const cashOutEntries = (await db.select().from(cashMovements)).filter((m) => m.kind === "out" && inPeriod(bahrainDayKey(m.createdAt)));
       const branches = (await loadBranches(ctx)).map((branch) => {
         const mine = expenseRows.filter((e) => e.branchCode === branch.code);
@@ -24084,7 +18289,7 @@ var Actions = {
         return doneV283;
       const refundDate = requireNotFutureDayKey(args.refundDate, "refund");
       const db = ctx.db();
-      const billRows = await db.select().from(bills).where(import_drizzle_orm2.eq(bills.id, args.billId)).limit(1);
+      const billRows = await db.select().from(bills).where(eq(bills.id, args.billId)).limit(1);
       const bill = billRows[0];
       if (!bill)
         throw new Error("Bill not found. Check the bill number again.");
@@ -24194,7 +18399,7 @@ var Actions = {
       if (doneV284)
         return doneV284;
       const db = ctx.db();
-      const rows = await db.select().from(refunds).where(import_drizzle_orm2.eq(refunds.id, args.id)).limit(1);
+      const rows = await db.select().from(refunds).where(eq(refunds.id, args.id)).limit(1);
       const row = rows[0];
       if (!row)
         throw new Error("Refund not found.");
@@ -24202,7 +18407,7 @@ var Actions = {
         status: args.status,
         paidDate: args.status === "paid" ? row.paidDate || bahrainDayKey(new Date) : "",
         updatedAt: new Date
-      }).where(import_drizzle_orm2.eq(refunds.id, args.id));
+      }).where(eq(refunds.id, args.id));
       await logSecurityEvent(ctx, {
         kind: "refund_status",
         role: await isManagerToken(ctx, args.token) ? "manager" : "accounts",
@@ -24226,7 +18431,7 @@ var Actions = {
       if (doneV285)
         return doneV285;
       const db = ctx.db();
-      await db.delete(refunds).where(import_drizzle_orm2.eq(refunds.id, args.id));
+      await db.delete(refunds).where(eq(refunds.id, args.id));
       ctx.invalidateQueries();
       const resultV285 = { ok: true };
       await saveClientRefResult(ctx, "deleteManagerRefund", args.clientRef, resultV285);
@@ -24361,7 +18566,7 @@ var Actions = {
       const db = ctx.db();
       const effectiveAt = (r) => r.closedAt ?? r.createdAt;
       const needle = args.search.trim().toLowerCase();
-      const rows = (await db.select().from(bills).orderBy(import_drizzle_orm2.desc(bills.id))).filter((r) => {
+      const rows = (await db.select().from(bills).orderBy(desc(bills.id))).filter((r) => {
         if (args.branchCode && r.branchCode !== args.branchCode)
           return false;
         if (args.status !== "all" && r.status !== args.status)
@@ -24424,7 +18629,7 @@ var Actions = {
       await requireFinance(ctx, args.token);
       const db = ctx.db();
       const range = args.period === "all" ? null : periodRange(args.period);
-      const rows = await db.select().from(cashSummaries).orderBy(import_drizzle_orm2.desc(cashSummaries.id)).limit(range ? 2000 : 200);
+      const rows = await db.select().from(cashSummaries).orderBy(desc(cashSummaries.id)).limit(range ? 2000 : 200);
       const summaries = [];
       for (const row of rows) {
         if (args.branchCode && row.branchCode !== args.branchCode)
@@ -24447,7 +18652,7 @@ var Actions = {
           break;
       }
       const branches = await loadBranches(ctx);
-      const approvedRows = await db.select().from(voidApprovals).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(voidApprovals.kind, "cashout"), import_drizzle_orm2.eq(voidApprovals.status, "approved"))).orderBy(import_drizzle_orm2.desc(voidApprovals.id)).limit(20);
+      const approvedRows = await db.select().from(voidApprovals).where(and(eq(voidApprovals.kind, "cashout"), eq(voidApprovals.status, "approved"))).orderBy(desc(voidApprovals.id)).limit(20);
       const approvedCashOuts = approvedRows.filter((r) => !args.branchCode || r.branchCode === args.branchCode).filter((r) => !rows.some((sum) => sum.branchCode === r.branchCode && sum.countedFils === r.countedFils && sum.expectedFils === r.expectedFils && sum.differenceFils === r.differenceFils && sum.createdAt.getTime() >= r.createdAt.getTime() - 10 * 60 * 1000)).map((r) => ({
         id: r.id,
         branchCode: r.branchCode,
@@ -24496,7 +18701,7 @@ var Actions = {
       const db = ctx.db();
       const { fromDay, toDay } = periodRange(args.period);
       const branches = await loadBranches(ctx);
-      const rows = await db.select().from(cashMovements).where(import_drizzle_orm2.eq(cashMovements.kind, "in")).orderBy(import_drizzle_orm2.desc(cashMovements.id));
+      const rows = await db.select().from(cashMovements).where(eq(cashMovements.kind, "in")).orderBy(desc(cashMovements.id));
       const dayKeys = [];
       {
         const [y = 1970, m = 1, d = 1] = toDay.split("-").map(Number);
@@ -24914,7 +19119,7 @@ var Actions = {
         inventoryReceipts
       ];
       for (const table of branchTables) {
-        const rows = await db.select().from(table).where(import_drizzle_orm2.eq(table.branchCode, branch.code)).limit(1);
+        const rows = await db.select().from(table).where(eq(table.branchCode, branch.code)).limit(1);
         if (rows.length > 0) {
           throw new Error(`Lofty ${branch.name} Branch has bills or other saved work, so it cannot be deleted. Close the branch instead — old bills and reports will stay.`);
         }
@@ -24929,8 +19134,8 @@ var Actions = {
       ]) {
         await saveSetting(ctx, key, "");
       }
-      await db.delete(authSessions).where(import_drizzle_orm2.eq(authSessions.branchCode, branch.code));
-      await db.delete(branchPresence).where(import_drizzle_orm2.eq(branchPresence.branchCode, branch.code));
+      await db.delete(authSessions).where(eq(authSessions.branchCode, branch.code));
+      await db.delete(branchPresence).where(eq(branchPresence.branchCode, branch.code));
       await saveBranches(ctx, branches.filter((b) => b.code !== branch.code));
       ctx.invalidateQueries();
       const resultV284 = { ok: true };
@@ -25026,9 +19231,9 @@ var Actions = {
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
       const db = ctx.db();
-      const cats = await db.select().from(categories).orderBy(import_drizzle_orm2.asc(categories.sort), import_drizzle_orm2.asc(categories.id));
-      const items2 = await db.select().from(items).orderBy(import_drizzle_orm2.asc(items.categoryId), import_drizzle_orm2.asc(items.sort), import_drizzle_orm2.asc(items.id));
-      const recipeRows = await db.select().from(itemIngredients).orderBy(import_drizzle_orm2.asc(itemIngredients.itemId), import_drizzle_orm2.asc(itemIngredients.sort), import_drizzle_orm2.asc(itemIngredients.id));
+      const cats = await db.select().from(categories).orderBy(asc(categories.sort), asc(categories.id));
+      const items2 = await db.select().from(items).orderBy(asc(items.categoryId), asc(items.sort), asc(items.id));
+      const recipeRows = await db.select().from(itemIngredients).orderBy(asc(itemIngredients.itemId), asc(itemIngredients.sort), asc(itemIngredients.id));
       const recipeByItem = new Map;
       for (const row of recipeRows) {
         const list = recipeByItem.get(row.itemId) ?? [];
@@ -25116,13 +19321,13 @@ var Actions = {
       };
       let itemId = args.id ?? 0;
       if (args.id) {
-        await db.update(items).set(values).where(import_drizzle_orm2.eq(items.id, args.id));
+        await db.update(items).set(values).where(eq(items.id, args.id));
       } else {
         const [row] = await db.insert(items).values({ ...values, sort: 999 }).returning();
         itemId = row?.id ?? 0;
       }
       if (recipe && itemId > 0) {
-        await db.delete(itemIngredients).where(import_drizzle_orm2.eq(itemIngredients.itemId, itemId));
+        await db.delete(itemIngredients).where(eq(itemIngredients.itemId, itemId));
         if (recipe.length > 0) {
           await db.insert(itemIngredients).values(recipe.map((row, index) => ({
             itemId,
@@ -25160,9 +19365,9 @@ var Actions = {
       if (doneV285)
         return doneV285;
       const db = ctx.db();
-      const itemRows = await db.select().from(items).where(import_drizzle_orm2.eq(items.id, args.id)).limit(1);
-      await db.delete(itemIngredients).where(import_drizzle_orm2.eq(itemIngredients.itemId, args.id));
-      await db.delete(items).where(import_drizzle_orm2.eq(items.id, args.id));
+      const itemRows = await db.select().from(items).where(eq(items.id, args.id)).limit(1);
+      await db.delete(itemIngredients).where(eq(itemIngredients.itemId, args.id));
+      await db.delete(items).where(eq(items.id, args.id));
       await logSecurityEvent(ctx, {
         kind: "menu_item_deleted",
         role: "manager",
@@ -25200,7 +19405,7 @@ var Actions = {
         if (!cats.some((c) => c.id === args.id)) {
           throw new Error("That category is not in the menu any more. Refresh the Menu and try again — nothing was saved.");
         }
-        await db.update(categories).set({ name: cleanName }).where(import_drizzle_orm2.eq(categories.id, args.id));
+        await db.update(categories).set({ name: cleanName }).where(eq(categories.id, args.id));
         await logSecurityEvent(ctx, {
           kind: "menu_category_saved",
           role: "manager",
@@ -25239,9 +19444,9 @@ var Actions = {
       if (doneV285)
         return doneV285;
       const db = ctx.db();
-      const catRows = await db.select().from(categories).where(import_drizzle_orm2.eq(categories.id, args.id)).limit(1);
-      await db.update(items).set({ categoryId: null }).where(import_drizzle_orm2.eq(items.categoryId, args.id));
-      await db.delete(categories).where(import_drizzle_orm2.eq(categories.id, args.id));
+      const catRows = await db.select().from(categories).where(eq(categories.id, args.id)).limit(1);
+      await db.update(items).set({ categoryId: null }).where(eq(items.categoryId, args.id));
+      await db.delete(categories).where(eq(categories.id, args.id));
       await logSecurityEvent(ctx, {
         kind: "menu_category_deleted",
         role: "manager",
@@ -25399,7 +19604,7 @@ var Actions = {
       }
       await ensureCurrentCodeValues(ctx);
       const db = ctx.db();
-      await db.delete(settings).where(import_drizzle_orm2.eq(settings.key, `managerCode:${args.kind}`));
+      await db.delete(settings).where(eq(settings.key, `managerCode:${args.kind}`));
       await saveSecuritySetting(ctx, approvalCodeValueKey(args.kind), "");
       if (await storedManagerPasswordHash(ctx))
         await saveSecuritySetting(ctx, LOGIN_PASSWORD_VALUE_KEYS.manager, args.currentPassword);
@@ -25504,10 +19709,10 @@ var Actions = {
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
       const db = ctx.db();
-      const attemptRows = await db.select().from(loginAttempts).where(import_drizzle_orm2.eq(loginAttempts.attemptKey, "manager")).limit(1);
+      const attemptRows = await db.select().from(loginAttempts).where(eq(loginAttempts.attemptKey, "manager")).limit(1);
       const attempt = attemptRows[0];
       const now = Date.now();
-      const events = await db.select().from(securityEvents).orderBy(import_drizzle_orm2.desc(securityEvents.id)).limit(500);
+      const events = await db.select().from(securityEvents).orderBy(desc(securityEvents.id)).limit(500);
       const lastLogin = events.find((e) => e.kind === "login_success" && e.role === "manager");
       const todayStart = bahrainDayStart(0).getTime();
       const sessions = await db.select().from(authSessions);
@@ -25559,7 +19764,7 @@ var Actions = {
       await requireManager(ctx, args.token);
       const db = ctx.db();
       const branches = await loadBranches(ctx);
-      const rows = await db.select().from(securityEvents).orderBy(import_drizzle_orm2.desc(securityEvents.id)).limit(1000);
+      const rows = await db.select().from(securityEvents).orderBy(desc(securityEvents.id)).limit(1000);
       const needle = args.search.toLowerCase();
       const events = rows.filter((e) => args.kind === "all" || e.kind === args.kind).filter((e) => {
         if (!needle)
@@ -25628,13 +19833,13 @@ var Actions = {
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
       const db = ctx.db();
-      const rows = await db.select().from(authSessions).where(import_drizzle_orm2.eq(authSessions.id, args.sessionId)).limit(1);
+      const rows = await db.select().from(authSessions).where(eq(authSessions.id, args.sessionId)).limit(1);
       const row = rows[0];
       if (!row || row.revokedAt) {
         throw new Error("This session is already ended.");
       }
       const current = await findAuthSession(ctx, args.token);
-      await db.update(authSessions).set({ revokedAt: new Date }).where(import_drizzle_orm2.eq(authSessions.id, row.id));
+      await db.update(authSessions).set({ revokedAt: new Date }).where(eq(authSessions.id, row.id));
       const branches = await loadBranches(ctx);
       await logSecurityEvent(ctx, {
         kind: "session_revoked",
@@ -25691,7 +19896,7 @@ var Actions = {
       const current = await findAuthSession(ctx, args.token);
       if (current) {
         const db = ctx.db();
-        await db.update(authSessions).set({ lastActiveAt: new Date, lastSeenAt: new Date }).where(import_drizzle_orm2.eq(authSessions.id, current.id));
+        await db.update(authSessions).set({ lastActiveAt: new Date, lastSeenAt: new Date }).where(eq(authSessions.id, current.id));
       }
       await logSecurityEvent(ctx, {
         kind: "auto_lock_changed",
@@ -25806,7 +20011,7 @@ var Actions = {
       const current = await findAuthSession(ctx, args.token);
       if (current) {
         const db = ctx.db();
-        await db.update(authSessions).set({ lastActiveAt: new Date, lastSeenAt: new Date }).where(import_drizzle_orm2.eq(authSessions.id, current.id));
+        await db.update(authSessions).set({ lastActiveAt: new Date, lastSeenAt: new Date }).where(eq(authSessions.id, current.id));
       }
       return {
         ok: true,
@@ -25823,7 +20028,7 @@ var Actions = {
       const db = ctx.db();
       const tokenHash = await sha256(`lofty-session-token:${args.token}`);
       if (session) {
-        await db.update(authSessions).set({ revokedAt: new Date }).where(import_drizzle_orm2.eq(authSessions.tokenHash, tokenHash));
+        await db.update(authSessions).set({ revokedAt: new Date }).where(eq(authSessions.tokenHash, tokenHash));
         const role = session.role;
         await logSecurityEvent(ctx, {
           kind: "logout",
@@ -25837,7 +20042,7 @@ var Actions = {
         const verified = await verifySignedSessionToken(ctx, args.token);
         if (verified && !await sessionTokenRevoked(ctx, args.token)) {
           await insertAuthSessionRow(ctx, args.token, verified.role, verified.branchCode, "");
-          await db.update(authSessions).set({ revokedAt: new Date }).where(import_drizzle_orm2.eq(authSessions.tokenHash, tokenHash));
+          await db.update(authSessions).set({ revokedAt: new Date }).where(eq(authSessions.tokenHash, tokenHash));
           ctx.invalidateQueries();
         }
       }
@@ -25886,7 +20091,7 @@ var Actions = {
       const branch = await requireBranchForCashReplay(ctx, args.branchCode, args.token, args.clientCreatedAt, args.clientRef);
       if (args.clientRef) {
         const db0 = ctx.db();
-        const existing = await db0.select().from(cashMovements).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(cashMovements.branchCode, branch.code), import_drizzle_orm2.eq(cashMovements.clientRef, args.clientRef))).limit(1);
+        const existing = await db0.select().from(cashMovements).where(and(eq(cashMovements.branchCode, branch.code), eq(cashMovements.clientRef, args.clientRef))).limit(1);
         if (existing[0]) {
           const row = existing[0];
           return {
@@ -25906,8 +20111,8 @@ var Actions = {
           const countedDup = cleanDenominations(args.denominations);
           const amountDup = countedDup.length ? denominationsTotalFils(countedDup) : args.amountFils;
           const [recentIns, lastOutRows] = await Promise.all([
-            dbDup.select().from(cashMovements).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(cashMovements.branchCode, branch.code), import_drizzle_orm2.eq(cashMovements.kind, "in"))).orderBy(import_drizzle_orm2.desc(cashMovements.id)).limit(10),
-            dbDup.select({ createdAt: cashSummaries.createdAt }).from(cashSummaries).where(import_drizzle_orm2.eq(cashSummaries.branchCode, branch.code)).orderBy(import_drizzle_orm2.desc(cashSummaries.id)).limit(1)
+            dbDup.select().from(cashMovements).where(and(eq(cashMovements.branchCode, branch.code), eq(cashMovements.kind, "in"))).orderBy(desc(cashMovements.id)).limit(10),
+            dbDup.select({ createdAt: cashSummaries.createdAt }).from(cashSummaries).where(eq(cashSummaries.branchCode, branch.code)).orderBy(desc(cashSummaries.id)).limit(1)
           ]);
           const lastOutAt = lastOutRows[0]?.createdAt;
           const dup = recentIns.find((r) => r.amountFils === amountDup && (!lastOutAt || r.createdAt.getTime() > lastOutAt.getTime()));
@@ -25950,14 +20155,14 @@ var Actions = {
       let movementAt = clientDate(args.clientCreatedAt);
       let cashInClaimKey = "";
       if (args.kind === "in" && !args.clientCreatedAt) {
-        const lastOutIdRows = await db.select({ id: cashSummaries.id }).from(cashSummaries).where(import_drizzle_orm2.eq(cashSummaries.branchCode, branch.code)).orderBy(import_drizzle_orm2.desc(cashSummaries.id)).limit(1);
+        const lastOutIdRows = await db.select({ id: cashSummaries.id }).from(cashSummaries).where(eq(cashSummaries.branchCode, branch.code)).orderBy(desc(cashSummaries.id)).limit(1);
         cashInClaimKey = `shiftClaim:in:${branch.code}:${lastOutIdRows[0]?.id ?? 0}`;
         if (!await claimShiftOnce(ctx, cashInClaimKey)) {
           throw new Error("Cash In is already done for this shift. Cash Out first — then Cash In opens again for the next shift.");
         }
       }
       if (args.kind === "in") {
-        const lastOutRows = await db.select({ createdAt: cashSummaries.createdAt }).from(cashSummaries).where(import_drizzle_orm2.eq(cashSummaries.branchCode, branch.code)).orderBy(import_drizzle_orm2.desc(cashSummaries.id)).limit(1);
+        const lastOutRows = await db.select({ createdAt: cashSummaries.createdAt }).from(cashSummaries).where(eq(cashSummaries.branchCode, branch.code)).orderBy(desc(cashSummaries.id)).limit(1);
         const lastOutAt = lastOutRows[0]?.createdAt;
         if (lastOutAt && movementAt.getTime() <= lastOutAt.getTime() && lastOutAt.getTime() - movementAt.getTime() <= 5 * 60 * 1000)
           movementAt = new Date(lastOutAt.getTime() + 1000);
@@ -26010,9 +20215,9 @@ var Actions = {
     async handler(ctx, args) {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
       const db = ctx.db();
-      const rows = await db.select().from(cashMovements).where(import_drizzle_orm2.eq(cashMovements.branchCode, branch.code)).orderBy(import_drizzle_orm2.desc(cashMovements.id)).limit(60);
+      const rows = await db.select().from(cashMovements).where(eq(cashMovements.branchCode, branch.code)).orderBy(desc(cashMovements.id)).limit(60);
       const todayKey = bahrainDayKey(new Date);
-      const todayRows = await db.select().from(cashMovements).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(cashMovements.branchCode, branch.code), import_drizzle_orm2.sql`created_at >= ${bahrainDayStart(0).getTime()}`));
+      const todayRows = await db.select().from(cashMovements).where(and(eq(cashMovements.branchCode, branch.code), sql`created_at >= ${bahrainDayStart(0).getTime()}`));
       const today = todayRows.filter((r) => bahrainDayKey(r.createdAt) === todayKey);
       return {
         movements: rows.map((r) => ({
@@ -26061,7 +20266,7 @@ var Actions = {
       const branch = await requireBranchForCashReplay(ctx, args.branchCode, args.token, args.clientCreatedAt, args.clientRef);
       const db = ctx.db();
       if (args.clientRef) {
-        const existing = await db.select().from(cashSummaries).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(cashSummaries.branchCode, branch.code), import_drizzle_orm2.eq(cashSummaries.clientRef, args.clientRef))).limit(1);
+        const existing = await db.select().from(cashSummaries).where(and(eq(cashSummaries.branchCode, branch.code), eq(cashSummaries.clientRef, args.clientRef))).limit(1);
         if (existing[0]) {
           const parsed = cashSummarySchema.safeParse(JSON.parse(existing[0].snapshot || "{}"));
           if (parsed.success) {
@@ -26082,7 +20287,7 @@ var Actions = {
         if (args.clientCreatedAt) {
           const at = clientDate(args.clientCreatedAt);
           const countedFils = denominationsTotalFils(counted);
-          const recent = await db.select().from(cashSummaries).where(import_drizzle_orm2.eq(cashSummaries.branchCode, branch.code)).orderBy(import_drizzle_orm2.desc(cashSummaries.id)).limit(5);
+          const recent = await db.select().from(cashSummaries).where(eq(cashSummaries.branchCode, branch.code)).orderBy(desc(cashSummaries.id)).limit(5);
           const dup = recent.find((r) => r.countedFils === countedFils && r.createdAt.getTime() >= at.getTime() - 5 * 60 * 1000);
           if (dup) {
             const parsed = cashSummarySchema.safeParse(JSON.parse(dup.snapshot || "{}"));
@@ -26154,7 +20359,7 @@ var Actions = {
       const lastInRows = await db.select({
         id: cashMovements.id,
         createdAt: cashMovements.createdAt
-      }).from(cashMovements).where(import_drizzle_orm2.and(import_drizzle_orm2.eq(cashMovements.branchCode, branch.code), import_drizzle_orm2.eq(cashMovements.kind, "in"))).orderBy(import_drizzle_orm2.desc(cashMovements.id)).limit(1);
+      }).from(cashMovements).where(and(eq(cashMovements.branchCode, branch.code), eq(cashMovements.kind, "in"))).orderBy(desc(cashMovements.id)).limit(1);
       const lastInAt = lastInRows[0]?.createdAt;
       if (lastInAt && summaryAt.getTime() <= lastInAt.getTime() && lastInAt.getTime() - summaryAt.getTime() <= 5 * 60 * 1000)
         summaryAt = new Date(lastInAt.getTime() + 1000);
@@ -26198,7 +20403,7 @@ var Actions = {
         id: row.id,
         generatedAt: row.createdAt.toISOString()
       };
-      await db.update(cashSummaries).set({ snapshot: JSON.stringify(saved) }).where(import_drizzle_orm2.eq(cashSummaries.id, row.id));
+      await db.update(cashSummaries).set({ snapshot: JSON.stringify(saved) }).where(eq(cashSummaries.id, row.id));
       if (offlineReview) {
         await db.insert(voidApprovals).values({
           branchCode: branch.code,
@@ -26213,7 +20418,7 @@ var Actions = {
         });
       }
       if (args.approvalId > 0 && summary.differenceFils !== 0) {
-        await db.update(voidApprovals).set({ status: "done", dotCount: 0, updatedAt: new Date }).where(import_drizzle_orm2.eq(voidApprovals.id, args.approvalId));
+        await db.update(voidApprovals).set({ status: "done", dotCount: 0, updatedAt: new Date }).where(eq(voidApprovals.id, args.approvalId));
       }
       if (replayClosedShift && summary.differenceFils === 0) {
         await logSecurityEvent(ctx, {
@@ -26251,7 +20456,7 @@ var Actions = {
     async handler(ctx, args) {
       const branch = await requireBranch(ctx, args.branchCode, args.token);
       const db = ctx.db();
-      const rows = await db.select().from(cashSummaries).where(import_drizzle_orm2.eq(cashSummaries.branchCode, branch.code)).orderBy(import_drizzle_orm2.desc(cashSummaries.id)).limit(30);
+      const rows = await db.select().from(cashSummaries).where(eq(cashSummaries.branchCode, branch.code)).orderBy(desc(cashSummaries.id)).limit(30);
       const summaries = [];
       for (const row of rows) {
         try {
@@ -26570,7 +20775,7 @@ var Actions = {
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
       const db = ctx.db();
-      const row = (await db.select().from(dailyBackups).where(import_drizzle_orm2.eq(dailyBackups.id, args.id)))[0];
+      const row = (await db.select().from(dailyBackups).where(eq(dailyBackups.id, args.id)))[0];
       if (!row || row.kind !== "daily" && row.kind !== "weekly" && row.kind !== "before-restore")
         throw new Error("This backup is not on the list. Refresh and try again.");
       return {
@@ -26595,7 +20800,7 @@ var Actions = {
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
       const db = ctx.db();
-      const row = (await db.select().from(dailyBackups).where(import_drizzle_orm2.eq(dailyBackups.id, args.id)))[0];
+      const row = (await db.select().from(dailyBackups).where(eq(dailyBackups.id, args.id)))[0];
       if (!row || row.kind !== "daily" && row.kind !== "weekly" && row.kind !== "before-restore")
         throw new Error("This backup is not on the list. Refresh and try again.");
       const { tables } = parseBackupContent(row.content);
@@ -26741,19 +20946,19 @@ var Actions = {
     async handler(ctx, args) {
       await requireManager(ctx, args.token);
       const db = ctx.db();
-      const rows = await db.select().from(bills).where(import_drizzle_orm2.eq(bills.note, LOAD_TEST_TAG));
+      const rows = await db.select().from(bills).where(eq(bills.note, LOAD_TEST_TAG));
       const ids = rows.map((r) => r.id);
       let deletedLines = 0;
       if (ids.length) {
-        const lines = await db.select().from(billLines).where(import_drizzle_orm2.inArray(billLines.billId, ids));
+        const lines = await db.select().from(billLines).where(inArray(billLines.billId, ids));
         deletedLines = lines.length;
-        await db.delete(billIngredientUsage).where(import_drizzle_orm2.inArray(billIngredientUsage.billId, ids));
-        await db.delete(billLines).where(import_drizzle_orm2.inArray(billLines.billId, ids));
-        await db.delete(bills).where(import_drizzle_orm2.eq(bills.note, LOAD_TEST_TAG));
+        await db.delete(billIngredientUsage).where(inArray(billIngredientUsage.billId, ids));
+        await db.delete(billLines).where(inArray(billLines.billId, ids));
+        await db.delete(bills).where(eq(bills.note, LOAD_TEST_TAG));
       }
-      const cashIns = await db.select().from(cashMovements).where(import_drizzle_orm2.eq(cashMovements.reason, LOAD_TEST_TAG));
-      await db.delete(cashMovements).where(import_drizzle_orm2.eq(cashMovements.reason, LOAD_TEST_TAG));
-      const remaining = await db.select().from(bills).where(import_drizzle_orm2.eq(bills.note, LOAD_TEST_TAG));
+      const cashIns = await db.select().from(cashMovements).where(eq(cashMovements.reason, LOAD_TEST_TAG));
+      await db.delete(cashMovements).where(eq(cashMovements.reason, LOAD_TEST_TAG));
+      const remaining = await db.select().from(bills).where(eq(bills.note, LOAD_TEST_TAG));
       ctx.invalidateQueries();
       return {
         deletedBills: rows.length,

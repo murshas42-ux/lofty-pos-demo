@@ -1,3 +1,77 @@
+v291 (2026-12-22): User ne kaha "Haan, ab link par daal
+do" — ye package link par daalne ke liye tayyar hai.
+Is mein v290 wala kaam aur Sync atka / sale gayab wala
+fix dono hain. Menu 149, baaki sab waisa hi.
+(1) v290: Cash Out par internet band wala dabba nahi
+dikhta; internet band mein bana bill poori sale mein
+dikhta hai (Cash Out kul, Details PENDING bill, Home
+ginti), ek hi dafa, sync ke baad dohra nahi; chauraai
+(landscape) mein Cash In aur Cash Out pooray dikhte
+hain, naam nahi kat-te, ginti walay dabay baray hain —
+phone aur computer dono par. (2) Sync fix: ek atki
+entry ab baaki bill nahi rokti, bill chaar-chaar saath
+jaate hain, ek entry par jawab na aaye to baaki sale
+jaati hai, Manager dashboard khulne par bhi mehfooz
+copy khud wapas jaati hai, teen din se purana offline
+short/over Cash Out ab save hota hai (had 31 din), Pay
+Later settle Manager login se bhi sync hota hai. Phone
+par pari purani pending kataar (Sync 69 wali) naye
+version ke khulne par khud sync hogi, kuch mitaya nahi
+gaya. Service worker v77, taake phone purani copy na
+pakray. Band wali jaanch sab PASS (v290 ke 9 aur Sync
+ke 8 check samet, menu 149). Package server chala kar
+aazmaya: sehat jawab, pehla page, Riffa login, menu
+149 cheezain / 18 category, Cash In ke baghair bill
+"Cash In first" par ruka.
+Sach: asal iPhone par 69 wali kataar ka khud saaf hona
+tab hi pakka hoga jab naya version us phone par khulay
+ga — abhi unverified hai. Demo logins/codes screen par
+hain aur My Account code/password plain dikhata hai
+(user ki checking ke liye); manager ko bhejne / asal
+istemal se pehle replace/remove lazmi hai. Free server
+sone par data zero ho sakta hai (device copy wapas
+laati hai; pakka hal paid server/database hai).
+
+v290 (2026-12-21): User ne tasveerein bhej kar kaha Cash
+Out dabane par internet band wala dabba dikhta hai, internet
+band mein bana bill sale mein nahi dikhta, aur chauraai
+(landscape) mein Cash Out aur Cash In acha nahi lagta —
+naam kat-te hain, ginti walay dabay chhotay hain, Cash In
+mein beech mein khaali jagah bohat hai. Sab theek karke
+band kiya, band wali jaanch sab PASS. Menu 149 waisa hi,
+baaki sab waisa hi, live link par kuch nahi dala.
+(1) Cash Out par internet band wala dabba ab nahi dikhta.
+Cash In aur Home par pehle jaisa hi hai, Sync waisa hi,
+bill kataar mein save ho kar internet aane par khud
+bhejta hai. (2) Internet band mein bana bill poori sale
+mein dikhta hai: Cash Out ke payment kul, Details
+(PENDING bill), Cashless Total, Final, Bills, Home ki
+ginti — sab mein, ek hi dafa, dohra nahi. Internet par
+bill bante hi sale wali device copy taaza ho jati hai,
+phir internet band ho to online wali sale bhi poori
+dikhti hai aur band wala bill us ke oopar jud jata hai.
+Internet wapas aa kar sync ho jaye to kul wohi rehta
+hai, dohra nahi hota. Cash ka kul aur TOTAL SALES pehle
+ki tarah Finish se pehle nahi dikhta. (3) Chauraai mein
+Cash Out poora dikhta hai: naam nahi kat-te, likhai
+aadhi nahi, ginti walay dabay oonchay aur baray,
+Cancel/Finish poora — leta phone aur chhoti computer
+screen dono par. (4) Chauraai mein Cash In acha lagta
+hai: note/sikkay do hisso mein, beech ki khaali jagah
+khatam, ginti walay dabay baray aur pooray, likhai bari
+aur poori — phone aur computer dono par. Seedhi screen
+waisi hi hai.
+Aazmaya: jaanch walay server par Cash In, internet par
+Card bill BD 0.700, phir internet band karke Card bill
+BD 0.700 — band mein Cash Out par Card kul 1.400,
+Cashless Total 1.400, Details mein PENDING bill, internet
+band wala dabba nahi. Internet wapas aane par sync ke
+baad bhi kul 1.400 hi raha. Tasveerein phone seedha,
+phone leta (bara aur chhota), computer aur chhoti
+computer screen par bana kar dekheen. Asal iPhone par
+airplane mode wali jaanch abhi baaki hai, woh user ke
+phone par hi pakki hogi.
+
 v289 (2026-12-21): User ne kaha ek ek karke sab theek
 karo, poora check karke batao jab tayyar ho. Ek ek karke
 check kiya, jo galti mili theek karke band ki, band wali
