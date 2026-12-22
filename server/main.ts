@@ -77,9 +77,10 @@ function postgresPool() {
     connectionString,
     // Ek hi server hai, saari branches usi se aati hain;
     // muft PostgreSQL par zyada jod nahi kholne.
-    max: 5,
+    max: Math.max(1, Math.min(10, Number(process.env.PG_POOL_MAX || 5) || 5)),
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 15_000,
+    keepAlive: true,
   });
 }
 const pool = persistentData ? postgresPool() : null;
@@ -176,6 +177,17 @@ const PG_INDEXES = [
   "CREATE INDEX IF NOT EXISTS bill_ingredient_usage_branch_idx ON bill_ingredient_usage (branch_code)",
   "CREATE INDEX IF NOT EXISTS security_events_created_idx ON security_events (created_at)",
   "CREATE INDEX IF NOT EXISTS auth_sessions_token_hash_idx ON auth_sessions (token_hash)",
+  // Raftaar v297 (8,400 bill ke baad har screen sust):
+  // din/status/branch se chhaant database ke andar ho.
+  "CREATE INDEX IF NOT EXISTS bills_status_closed_idx ON bills (status, closed_at)",
+  "CREATE INDEX IF NOT EXISTS bills_branch_status_closed_idx ON bills (branch_code, status, closed_at)",
+  "CREATE INDEX IF NOT EXISTS bills_closed_idx ON bills (closed_at)",
+  "CREATE INDEX IF NOT EXISTS bills_created_idx ON bills (created_at)",
+  "CREATE INDEX IF NOT EXISTS bill_lines_name_idx ON bill_lines (name)",
+  "CREATE INDEX IF NOT EXISTS cash_movements_created_idx ON cash_movements (created_at)",
+  "CREATE INDEX IF NOT EXISTS cash_summaries_created_idx ON cash_summaries (created_at)",
+  "CREATE INDEX IF NOT EXISTS refunds_status_idx ON refunds (status)",
+  "CREATE INDEX IF NOT EXISTS waste_log_date_idx ON waste_log (waste_date)",
 ];
 
 async function migratePostgres() {
@@ -301,14 +313,55 @@ const MIME: Record<string, string> = {
   ".ico": "image/x-icon",
 };
 
-function sendJson(res: any, status: number, body: unknown) {
+function sendJson(res: any, status: number, body: unknown, req?: any) {
   const text = JSON.stringify(body);
+  // Bara jawab chhota kar ke bhejo (v297): Top Selling jaisi
+  // screen ka jawab 100 KB se zyada tha, phone par sust.
+  if (
+    text.length > 2048 &&
+    String(req?.headers?.["accept-encoding"] || "").includes("gzip")
+  ) {
+    res.writeHead(status, {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "content-encoding": "gzip",
+      vary: "accept-encoding",
+    });
+    res.end(gzipSync(text, { level: 6 }));
+    return;
+  }
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
   });
   res.end(text);
 }
+
+// Raftaar v297: bhaari parhne wali screenon ka jawab thodi
+// dair yaad rakho. Naya bill/Cash In koi bhi likhne wala
+// kaam aate hi yaad saaf ho jati hai, is liye manager ko
+// naya bill bagair refresh ke phir bhi foran dikhta hai.
+// Ek hi sawal ek saath kai dafa aaye to hisaab ek dafa.
+const READ_CACHE_ACTIONS = new Set([
+  "getManagerDashboard", "getManagerSalesReport", "getShiftSalesReport",
+  "getTopSellingItems", "getManagerIngredientUsage", "getManagerVatReport",
+  "getManagerProfitReport", "getManagerExpensesReport",
+  "getManagerPaymentsReport", "listManagerBills",
+  "listManagerCashSummaries", "getManagerCashInDetails",
+  "getManagerCashReceived", "getManagerMenu", "getAccountsOverview",
+  "getDashboard", "listBills", "getState", "getThemeSettings",
+  "listBranches",
+]);
+const NO_INVALIDATE_ACTIONS = new Set([
+  "branchHeartbeat", "touchManagerSession", "seedStarter",
+  "branchLogin", "managerLogin", "accountsLogin", "storeLogin",
+  "branchSession", "managerSession", "accountsSession", "storeSession",
+  "branchLoginStatus", "managerSetupStatus", "accountsSetupStatus",
+  "storeSetupStatus",
+]);
+const readCache = new Map<string, { at: number; data: unknown }>();
+const readInFlight = new Map<string, Promise<unknown>>();
+const READ_CACHE_MS = 15_000;
 
 async function handleAction(req: any, res: any) {
   let raw = "";
@@ -339,9 +392,35 @@ async function handleAction(req: any, res: any) {
     // leta hai. Baaki har kaam poori tayyari ke baad.
     await (LOGIN_FIRST_ACTIONS.has(name) ? migrated : ready);
     const args = action.request.parse(body.args ?? {});
-    const data = await action.handler(ctx, args);
-    const checked = action.response.parse(data);
-    sendJson(res, 200, { data: checked });
+    if (!READ_CACHE_ACTIONS.has(name) && !NO_INVALIDATE_ACTIONS.has(name)) {
+      readCache.clear();
+    }
+    const cacheKey = READ_CACHE_ACTIONS.has(name)
+      ? `${name}:${JSON.stringify(args)}`
+      : "";
+    let checked: unknown;
+    const hit = cacheKey ? readCache.get(cacheKey) : undefined;
+    if (hit && Date.now() - hit.at < READ_CACHE_MS) {
+      checked = hit.data;
+    } else if (cacheKey && readInFlight.has(cacheKey)) {
+      checked = await readInFlight.get(cacheKey);
+    } else {
+      const run = (async () => {
+        const data = await action.handler(ctx, args);
+        return action.response.parse(data);
+      })();
+      if (cacheKey) readInFlight.set(cacheKey, run);
+      try {
+        checked = await run;
+        if (cacheKey) {
+          if (readCache.size > 200) readCache.clear();
+          readCache.set(cacheKey, { at: Date.now(), data: checked });
+        }
+      } finally {
+        if (cacheKey) readInFlight.delete(cacheKey);
+      }
+    }
+    sendJson(res, 200, { data: checked }, req);
   } catch (err: any) {
     // Zod validation issues keep their messages so the page can
     // show the same field errors as inside Muse.

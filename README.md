@@ -1,3 +1,51 @@
+v297 raftaar + ghalat khaali screen + Daily Sales label
+(2026-12-22, 8400 bill ke baad har screen slow, Loading,
+Top Selling 0, Accounts offline zero, BD22371... kata
+hua, scroll par dohari likhai): saari bhaari report
+query SQL filter/aggregate par, bills/lines sirf zaroori,
+database index, server read cache 15 second (naya bill
+aate hi cache saaf), gzip. Phone par cached screen foran
+khulti hai aur peeche fresh data aata hai; login ke baad
+baaki screens peeche preload hoti hain; internet ho aur
+server slow ho to jhooti zero screen nahi aati. Daily
+Sales chart neeche, BD label poora aur title se alag.
+Bari raqam kata nahi, poori dikhti hai. v296 ke blur/
+kampna/Pending sync/auto-refresh fix shaamil. Menu 149,
+drawer/settings band waisay hi. Service worker v82.
+Local 8400 bill test: Manager/Accounts/Branch/Store
+login aur dashboard sab 200, Top Selling qty 11208,
+sales BD19740.000 local, bills 8400, menu 149/18.
+Live link par kuch nahi dala, live data nahi chhua.
+Free server so kar uthay to pehli dafa phir bhi dair
+lag sakti hai; asal iPhone verdict baaki hai.
+
+v296 Dashboard dhundla/kampna + Pending sync patti +
+khud taaza (2026-12-22, owner video 08:42: upar wala
+hissa dhundla, poori screen kamp rahi hai; "Pending
+sync: 4 saved on this device" wali patti yahan nahi
+aani chahiye; branch bill manager mein refresh ke
+bagair khud aana chahiye): Manager header/Search poora
+solid safed, backdrop blur/fade band, bhaari saaye aur
+fade animation band taake scroll par screen na kampe
+aur likhai dohari na dikhe. Pending sync wali patti
+hata di (chota Sync nishan waisa hi hai; offline wali
+patti sirf internet band honay par aati hai). Manager
+Dashboard har 5 second mein khud taaza hota hai,
+peeche khula ho tab bhi (pehle 15 second tha).
+Menu 149, drawer, demo logins/codes, baaki har
+setting waisi hi band. Service worker v81. Local
+aazmaya: menu 149/18, header safed blur none, Pending
+sync patti nahi aayi, Dashboard khula rakh kar branch
+bill banaya to bina refresh BD 1.700 / Total Orders 1
+khud aa gaya; phone+PC tasveer scroll karke li.
+Live link par builder ne kuch nahi dala, live data
+(8400 test bill) nahi chhua — package tayyar hai,
+daalna parent ka kaam hai, user ke kehne par hi.
+Asal iPhone par kampna abhi unverified hai. Demo
+logins/codes screen par hain (user ki checking ke
+liye); manager ko bhejne / asal istemal se pehle
+replace/remove lazmi hai.
+
 v295 branch login fix (2026-12-22, user tasveer: Zallaq
 Branch Login par laal "Invalid input", demo login sahi
 tha): asal wajah PostgreSQL sum() hai — woh shift ki

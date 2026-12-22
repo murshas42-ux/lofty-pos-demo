@@ -3033,6 +3033,13 @@ const dayKeySchema = z
   .trim()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date.");
 
+// Raftaar (v297, 8,400 bill checking ke baad susti):
+// Bahrain din ki shuruaat millisecond mein, taake bill
+// database ke andar hi din se chhant jayein, saaray bill
+// server par utha kar nahi.
+function dayStartMs(dayKey: string): number {
+  return Date.parse(`${dayKey}T00:00:00Z`) - BH_OFFSET_MS;
+}
 function periodRange(
   period: ManagerPeriod | DashboardPeriod | "yearly",
 ): { fromDay: string; toDay: string } {
@@ -5097,7 +5104,17 @@ async function buildCashSummary(
     .from(schema.bills)
     .where(eq(schema.bills.branchCode, branch.code))
     .orderBy(asc(schema.bills.id));
-  const allLines = await db.select().from(schema.billLines);
+  const allLines = billRows.length
+    ? await db
+        .select()
+        .from(schema.billLines)
+        .where(
+          inArray(
+            schema.billLines.billId,
+            billRows.map((r) => r.id),
+          ),
+        )
+    : [];
   const linesByBill = new Map<number, LineRow[]>();
   for (const line of allLines) {
     const list = linesByBill.get(line.billId) ?? [];
@@ -8210,7 +8227,17 @@ export const Actions = {
               )
             : toDay;
       const rows = inPeriod.slice(0, args.limit);
-      const lines = await db.select().from(schema.billLines);
+      const lines = rows.length
+        ? await db
+            .select()
+            .from(schema.billLines)
+            .where(
+              inArray(
+                schema.billLines.billId,
+                rows.map((r) => r.id),
+              ),
+            )
+        : [];
       const byBill = new Map<number, LineRow[]>();
       for (const line of lines) {
         const list = byBill.get(line.billId) ?? [];
@@ -9371,7 +9398,13 @@ export const Actions = {
           .sort((a, b) => b.totalFils - a.totalFils);
       };
 
-      const lines = await db.select().from(schema.billLines);
+      const topIds = [...new Set([...inPeriod, ...today].map((r) => r.id))];
+      const lines = topIds.length
+        ? await db
+            .select()
+            .from(schema.billLines)
+            .where(inArray(schema.billLines.billId, topIds))
+        : [];
       const topOf = (list: BillRow[]) => {
         const ids = new Set(list.map((r) => r.id));
         const map = new Map<string, { qty: number; totalFils: number }>();
@@ -9601,7 +9634,17 @@ export const Actions = {
         // Poora check v289 band: Running Order 100 se zyada
         // hon to purana wala screen se gayab nahi hota.
         .limit(500);
-      const lines = await db.select().from(schema.billLines);
+      const lines = rows.length
+        ? await db
+            .select()
+            .from(schema.billLines)
+            .where(
+              inArray(
+                schema.billLines.billId,
+                rows.map((r) => r.id),
+              ),
+            )
+        : [];
       const byBill = new Map<number, LineRow[]>();
       for (const line of lines) {
         const list = byBill.get(line.billId) ?? [];
@@ -9655,7 +9698,17 @@ export const Actions = {
               (r.closedAt ?? r.createdAt).getTime() > hiddenUntilMs),
         )
         .slice(0, 200);
-      const lines = await db.select().from(schema.billLines);
+      const lines = rows.length
+        ? await db
+            .select()
+            .from(schema.billLines)
+            .where(
+              inArray(
+                schema.billLines.billId,
+                rows.map((r) => r.id),
+              ),
+            )
+        : [];
       const byBill = new Map<number, LineRow[]>();
       for (const line of lines) {
         const list = byBill.get(line.billId) ?? [];
@@ -10666,9 +10719,19 @@ export const Actions = {
       const todayKey = bahrainDayKey(new Date());
       const { fromDay, toDay } = periodRange(args.period);
       const billRows = await db
-        .select()
+        .select({
+          id: schema.bills.id,
+          branchCode: schema.bills.branchCode,
+          payment: schema.bills.payment,
+          paymentSplits: schema.bills.paymentSplits,
+          totalFils: schema.bills.totalFils,
+          vatFils: schema.bills.vatFils,
+          status: schema.bills.status,
+          createdAt: schema.bills.createdAt,
+          closedAt: schema.bills.closedAt,
+        })
         .from(schema.bills)
-        .orderBy(desc(schema.bills.id));
+        .orderBy(desc(schema.bills.id)) as BillRow[];
       const paidToday = billRows.filter(
         (r) =>
           r.status === "paid" &&
@@ -11080,10 +11143,40 @@ export const Actions = {
       // never one branch after another (smooth fix 2026-12-17:
       // the phone sat on "Loading all branches…").
       const [billRows, movementRows, allBranches] = await Promise.all([
-        db.select().from(schema.bills).orderBy(desc(schema.bills.id)),
+        // Sirf woh column jo dashboard ko chahiye (v297):
+        // saaray column uthane se har 5 second wala taaza
+        // hisaab sust tha jab bill hazaron ho gaye.
+        db
+          .select({
+            id: schema.bills.id,
+            branchCode: schema.bills.branchCode,
+            billNo: schema.bills.billNo,
+            orderType: schema.bills.orderType,
+            payment: schema.bills.payment,
+            paymentSplits: schema.bills.paymentSplits,
+            subtotalFils: schema.bills.subtotalFils,
+            discountPct: schema.bills.discountPct,
+            discountFils: schema.bills.discountFils,
+            totalFils: schema.bills.totalFils,
+            paidFils: schema.bills.paidFils,
+            changeFils: schema.bills.changeFils,
+            note: schema.bills.note,
+            voidReason: schema.bills.voidReason,
+            clientRef: schema.bills.clientRef,
+            vatFils: schema.bills.vatFils,
+            status: schema.bills.status,
+            voidReason: schema.bills.voidReason,
+            createdAt: schema.bills.createdAt,
+            closedAt: schema.bills.closedAt,
+          })
+          .from(schema.bills)
+          .orderBy(desc(schema.bills.id)) as Promise<BillRow[]>,
         db
           .select()
           .from(schema.cashMovements)
+          .where(
+            sql`${schema.cashMovements.createdAt} >= ${bahrainDayStart(0).getTime()}`,
+          )
           .orderBy(desc(schema.cashMovements.id)),
         loadBranches(ctx),
       ]);
@@ -11105,6 +11198,60 @@ export const Actions = {
       const presenceByCode = new Map(
         presenceRows.map((r) => [r.branchCode, r]),
       );
+      // Har branch ki shift haalat ek saath (v297): pehle
+      // har branch ke liye alag alag sawal jaate thay
+      // (12 branch x 5 sawal), muft server par yehi sab se
+      // bari susti thi. Ab 2 sawal kul, sale upar walay
+      // billon se hi gin li jati hai.
+      const [lastInAgg, lastOutAgg] = await Promise.all([
+        db
+          .select({
+            branchCode: schema.cashMovements.branchCode,
+            at: sql<number>`max(${schema.cashMovements.createdAt})`,
+          })
+          .from(schema.cashMovements)
+          .where(eq(schema.cashMovements.kind, "in"))
+          .groupBy(schema.cashMovements.branchCode),
+        db
+          .select({
+            branchCode: schema.cashSummaries.branchCode,
+            at: sql<number>`max(${schema.cashSummaries.createdAt})`,
+          })
+          .from(schema.cashSummaries)
+          .groupBy(schema.cashSummaries.branchCode),
+      ]);
+      const lastInBy = new Map(
+        lastInAgg.map((r) => [r.branchCode, Number(r.at)]),
+      );
+      const lastOutBy = new Map(
+        lastOutAgg.map((r) => [r.branchCode, Number(r.at)]),
+      );
+      const shiftOf = (code: string) => {
+        const lastInMs = lastInBy.get(code) ?? 0;
+        const lastOutMs = lastOutBy.get(code) ?? 0;
+        const unlocked = lastInMs > 0 && lastInMs > lastOutMs;
+        let shiftSalesFils = 0;
+        let shiftBills = 0;
+        if (unlocked) {
+          for (const r of billRows) {
+            if (r.branchCode !== code || r.status !== "paid") continue;
+            if ((r.closedAt ?? r.createdAt).getTime() > lastOutMs) {
+              shiftSalesFils += r.totalFils;
+              shiftBills += 1;
+            }
+          }
+        }
+        return {
+          unlocked,
+          shiftPending: unlocked,
+          shiftSalesFils,
+          shiftBills,
+          lastCashInAt: lastInMs ? new Date(lastInMs).toISOString() : null,
+          lastCashOutAt: lastOutMs
+            ? new Date(lastOutMs).toISOString()
+            : null,
+        };
+      };
       const branches = await Promise.all(
         allBranches.map(async (branch) => {
         const mine = todayRows.filter((r) => r.branchCode === branch.code);
@@ -11117,7 +11264,7 @@ export const Actions = {
         const myMovements = todayMovements.filter(
           (m) => m.branchCode === branch.code,
         );
-        const shift = await loadShiftStatus(ctx, branch);
+        const shift = shiftOf(branch.code);
         const periodPaid = periodRows.filter(
           (r) => r.branchCode === branch.code && r.status === "paid",
         );
@@ -11285,48 +11432,40 @@ export const Actions = {
       // Dashboard home Top Selling: the selected period's paid
       // bill lines only (void / cancelled / running never
       // count), most-sold first, top 6 for the photo-like list.
-      const periodLines = paidPeriod.length
-        ? await db
-            .select()
-            .from(schema.billLines)
-            .where(
-              inArray(
-                schema.billLines.billId,
-                paidPeriod.map((r) => r.id),
-              ),
-            )
-        : [];
-      const topMap = new Map<
-        string,
-        { name: string; qty: number; salesFils: number; billIds: Set<number> }
-      >();
-      for (const line of periodLines) {
-        const name = line.name.trim() || "Item";
-        const row = topMap.get(name) ?? {
-          name,
-          qty: 0,
-          salesFils: 0,
-          billIds: new Set<number>(),
-        };
-        row.qty += line.qty;
-        row.salesFils += line.priceFils * line.qty;
-        row.billIds.add(line.billId);
-        topMap.set(name, row);
-      }
-      const topSelling = [...topMap.values()]
-        .map((r) => ({
-          name: r.name,
-          qty: r.qty,
-          salesFils: r.salesFils,
-          bills: r.billIds.size,
-        }))
-        .sort(
-          (a, b) =>
-            b.qty - a.qty ||
-            b.salesFils - a.salesFils ||
-            a.name.localeCompare(b.name),
+      // Top Selling hisaab database ke andar (v297): pehle
+      // period ki saari bill lines server par aati theen.
+      const topFromMs = dayStartMs(fromDay);
+      const topToMs = dayStartMs(toDay) + 24 * 60 * 60 * 1000;
+      const topRows = await db
+        .select({
+          name: schema.billLines.name,
+          qty: sql<number>`coalesce(sum(${schema.billLines.qty}), 0)`,
+          salesFils: sql<number>`coalesce(sum(${schema.billLines.priceFils} * ${schema.billLines.qty}), 0)`,
+          bills: sql<number>`count(distinct ${schema.billLines.billId})`,
+        })
+        .from(schema.billLines)
+        .innerJoin(schema.bills, eq(schema.billLines.billId, schema.bills.id))
+        .where(
+          and(
+            eq(schema.bills.status, "paid"),
+            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${topFromMs}`,
+            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) < ${topToMs}`,
+          ),
         )
-        .slice(0, 6);
+        .groupBy(schema.billLines.name)
+        .orderBy(
+          desc(sql`coalesce(sum(${schema.billLines.qty}), 0)`),
+          desc(
+            sql`coalesce(sum(${schema.billLines.priceFils} * ${schema.billLines.qty}), 0)`,
+          ),
+        )
+        .limit(6);
+      const topSelling = topRows.map((r) => ({
+        name: r.name.trim() || "Item",
+        qty: Number(r.qty),
+        salesFils: Number(r.salesFils),
+        bills: Number(r.bills),
+      }));
       return {
         generatedAt: new Date().toISOString(),
         dataEpoch: await loadDataEpoch(ctx),
@@ -11432,9 +11571,21 @@ export const Actions = {
       await requireManager(ctx, args.token);
       const db = ctx.db<typeof schema>();
       const branches = await loadBranches(ctx);
-      const paid = (await db.select().from(schema.bills)).filter(
-        (r) => r.status === "paid",
-      );
+      const paid = await db
+        .select({
+          branchCode: schema.bills.branchCode,
+          totalFils: schema.bills.totalFils,
+          vatFils: schema.bills.vatFils,
+          createdAt: schema.bills.createdAt,
+          closedAt: schema.bills.closedAt,
+        })
+        .from(schema.bills)
+        .where(
+          and(
+            eq(schema.bills.status, "paid"),
+            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${bahrainDayStart(190).getTime()}`,
+          ),
+        ) as BillRow[];
       const dayOf = (r: BillRow) =>
         bahrainDayKey(r.closedAt ?? r.createdAt);
       const todayKey = bahrainDayKey(new Date());
@@ -11572,13 +11723,38 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const { fromDay, toDay } = periodRange(args.period);
       const branches = await loadBranches(ctx);
-      const paid = (await db.select().from(schema.bills))
-        .filter((r) => {
-          if (r.status !== "paid") return false;
-          const key = bahrainDayKey(r.closedAt ?? r.createdAt);
-          return key >= fromDay && key <= toDay;
-        })
-        .sort(
+      const paid = ((
+        await db
+          .select({
+            id: schema.bills.id,
+            branchCode: schema.bills.branchCode,
+            billNo: schema.bills.billNo,
+            orderType: schema.bills.orderType,
+            payment: schema.bills.payment,
+            paymentSplits: schema.bills.paymentSplits,
+            subtotalFils: schema.bills.subtotalFils,
+            discountPct: schema.bills.discountPct,
+            discountFils: schema.bills.discountFils,
+            totalFils: schema.bills.totalFils,
+            paidFils: schema.bills.paidFils,
+            changeFils: schema.bills.changeFils,
+            note: schema.bills.note,
+            voidReason: schema.bills.voidReason,
+            clientRef: schema.bills.clientRef,
+            vatFils: schema.bills.vatFils,
+            status: schema.bills.status,
+            createdAt: schema.bills.createdAt,
+            closedAt: schema.bills.closedAt,
+          })
+          .from(schema.bills)
+          .where(
+            and(
+              eq(schema.bills.status, "paid"),
+              sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${dayStartMs(fromDay)}`,
+              sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) < ${dayStartMs(toDay) + 86400000}`,
+            ),
+          )
+      ) as BillRow[]).sort(
           (a, b) =>
             (b.closedAt ?? b.createdAt).getTime() -
             (a.closedAt ?? a.createdAt).getTime(),
@@ -11601,7 +11777,7 @@ export const Actions = {
             .where(
               inArray(
                 schema.billLines.billId,
-                paid.map((r) => r.id),
+                paid.slice(0, 500).map((r) => r.id),
               ),
             )
         : [];
@@ -11644,7 +11820,7 @@ export const Actions = {
             nightVatFils: n.vatFils,
           };
         }),
-        bills: paid.map((r) => ({
+        bills: paid.slice(0, 500).map((r) => ({
           ...toBill(r, byBill.get(r.id) ?? []),
           branchName: branchNameOf(r.branchCode, branches),
         })),
@@ -11828,64 +12004,78 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const { fromDay, toDay } = periodRange(args.period);
       const branches = await loadBranches(ctx);
-      const paid = (await db.select().from(schema.bills)).filter((r) => {
-        if (r.status !== "paid") return false;
-        const key = bahrainDayKey(r.closedAt ?? r.createdAt);
-        return key >= fromDay && key <= toDay;
-      });
-      const billBranch = new Map(paid.map((r) => [r.id, r.branchCode]));
-      const lines = paid.length
+      // Hisaab database ke andar (v297): pehle saaray bill
+      // aur period ki saari lines server par aati theen.
+      const tsFromMs = dayStartMs(fromDay);
+      const tsToMs = dayStartMs(toDay) + 24 * 60 * 60 * 1000;
+      const paid = await db
+        .select({ id: schema.bills.id, branchCode: schema.bills.branchCode })
+        .from(schema.bills)
+        .where(
+          and(
+            eq(schema.bills.status, "paid"),
+            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${tsFromMs}`,
+            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) < ${tsToMs}`,
+          ),
+        );
+      const aggRows = paid.length
         ? await db
-            .select()
+            .select({
+              branchCode: schema.bills.branchCode,
+              name: schema.billLines.name,
+              qty: sql<number>`coalesce(sum(${schema.billLines.qty}), 0)`,
+              salesFils: sql<number>`coalesce(sum(${schema.billLines.priceFils} * ${schema.billLines.qty}), 0)`,
+              bills: sql<number>`count(distinct ${schema.billLines.billId})`,
+            })
             .from(schema.billLines)
+            .innerJoin(
+              schema.bills,
+              eq(schema.billLines.billId, schema.bills.id),
+            )
             .where(
-              inArray(
-                schema.billLines.billId,
-                paid.map((r) => r.id),
+              and(
+                eq(schema.bills.status, "paid"),
+                sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${tsFromMs}`,
+                sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) < ${tsToMs}`,
               ),
             )
+            .groupBy(schema.bills.branchCode, schema.billLines.name)
         : [];
       type Agg = {
         name: string;
         qty: number;
         salesFils: number;
-        billIds: Set<number>;
+        bills: number;
       };
-      const addLine = (map: Map<string, Agg>, line: LineRow) => {
-        const name = line.name.trim() || "Item";
-        const row = map.get(name) ?? {
+      const ranked = (map: Map<string, Agg>) =>
+        [...map.values()].sort(
+          (a, b) =>
+            b.qty - a.qty ||
+            b.salesFils - a.salesFils ||
+            a.name.localeCompare(b.name),
+        );
+      const allMap = new Map<string, Agg>();
+      const branchMaps = new Map<string, Map<string, Agg>>();
+      for (const row of aggRows) {
+        const name = row.name.trim() || "Item";
+        const all = allMap.get(name) ?? {
           name,
           qty: 0,
           salesFils: 0,
-          billIds: new Set<number>(),
+          bills: 0,
         };
-        row.qty += line.qty;
-        row.salesFils += line.priceFils * line.qty;
-        row.billIds.add(line.billId);
-        map.set(name, row);
-      };
-      const ranked = (map: Map<string, Agg>) =>
-        [...map.values()]
-          .map((r) => ({
-            name: r.name,
-            qty: r.qty,
-            salesFils: r.salesFils,
-            bills: r.billIds.size,
-          }))
-          .sort(
-            (a, b) =>
-              b.qty - a.qty ||
-              b.salesFils - a.salesFils ||
-              a.name.localeCompare(b.name),
-          );
-      const allMap = new Map<string, Agg>();
-      const branchMaps = new Map<string, Map<string, Agg>>();
-      for (const line of lines) {
-        addLine(allMap, line);
-        const code = billBranch.get(line.billId) ?? "";
-        const map = branchMaps.get(code) ?? new Map<string, Agg>();
-        addLine(map, line);
-        branchMaps.set(code, map);
+        all.qty += Number(row.qty);
+        all.salesFils += Number(row.salesFils);
+        all.bills += Number(row.bills);
+        allMap.set(name, all);
+        const map = branchMaps.get(row.branchCode) ?? new Map<string, Agg>();
+        map.set(name, {
+          name,
+          qty: Number(row.qty),
+          salesFils: Number(row.salesFils),
+          bills: Number(row.bills),
+        });
+        branchMaps.set(row.branchCode, map);
       }
       const items = ranked(allMap);
       return {
@@ -11959,12 +12149,26 @@ export const Actions = {
       const branchCode = branches.some((b) => b.code === args.branchCode)
         ? args.branchCode
         : "";
-      const paid = (await db.select().from(schema.bills)).filter((r) => {
-        if (r.status !== "paid") return false;
-        if (branchCode && r.branchCode !== branchCode) return false;
-        const key = bahrainDayKey(r.closedAt ?? r.createdAt);
-        return key >= fromDay && key <= toDay;
-      });
+      const paid = await db
+        .select({
+          id: schema.bills.id,
+          branchCode: schema.bills.branchCode,
+          totalFils: schema.bills.totalFils,
+          status: schema.bills.status,
+          createdAt: schema.bills.createdAt,
+          closedAt: schema.bills.closedAt,
+        })
+        .from(schema.bills)
+        .where(
+          and(
+            eq(schema.bills.status, "paid"),
+            ...(branchCode
+              ? [eq(schema.bills.branchCode, branchCode)]
+              : []),
+            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${dayStartMs(fromDay)}`,
+            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) < ${dayStartMs(toDay) + 86400000}`,
+          ),
+        ) as BillRow[];
       const billById = new Map(paid.map((r) => [r.id, r]));
       // A paid refund reverses its share of the bill's usage
       // (full refund = nothing counts; half refund = half).
@@ -12115,7 +12319,27 @@ export const Actions = {
             : args.period === "last30"
               ? bahrainDayKey(bahrainDayStart(29))
               : `${todayKey.slice(0, 7)}-01`;
-      const rows = await db.select().from(schema.bills);
+      const rows = await db
+        .select({
+          id: schema.bills.id,
+          branchCode: schema.bills.branchCode,
+          billNo: schema.bills.billNo,
+          orderType: schema.bills.orderType,
+          payment: schema.bills.payment,
+          paymentSplits: schema.bills.paymentSplits,
+          totalFils: schema.bills.totalFils,
+          vatFils: schema.bills.vatFils,
+          status: schema.bills.status,
+          createdAt: schema.bills.createdAt,
+          closedAt: schema.bills.closedAt,
+        })
+        .from(schema.bills)
+        .where(
+          and(
+            eq(schema.bills.status, "paid"),
+            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${dayStartMs(fromDay)}`,
+          ),
+        ) as BillRow[];
       // A bill belongs to the day it was settled (same day rule as
       // the Manager dashboard). Only paid bills carry VAT — void,
       // cancelled and running orders never count.
@@ -12318,7 +12542,29 @@ export const Actions = {
               ? bahrainDayKey(bahrainDayStart(29))
               : `${todayKey.slice(0, 7)}-01`;
       const inPeriod = (key: string) => key >= fromDay && key <= todayKey;
-      const billRows = await db.select().from(schema.bills);
+      const plFromMs = dayStartMs(fromDay);
+      const plToMs = dayStartMs(todayKey) + 24 * 60 * 60 * 1000;
+      const billRows = await db
+        .select({
+          id: schema.bills.id,
+          branchCode: schema.bills.branchCode,
+          billNo: schema.bills.billNo,
+          orderType: schema.bills.orderType,
+          payment: schema.bills.payment,
+          totalFils: schema.bills.totalFils,
+          vatFils: schema.bills.vatFils,
+          status: schema.bills.status,
+          voidReason: schema.bills.voidReason,
+          createdAt: schema.bills.createdAt,
+          closedAt: schema.bills.closedAt,
+        })
+        .from(schema.bills)
+        .where(
+          and(
+            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${plFromMs}`,
+            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) < ${plToMs}`,
+          ),
+        ) as BillRow[];
       // A bill belongs to the day it was settled / voided (same day
       // rule as the Manager dashboard and VAT section). Only paid
       // bills are sales; void bills are shown apart and never
@@ -12346,28 +12592,43 @@ export const Actions = {
       // Paid refunds count once, in the period they were marked
       // paid (paid_date). Pending / approved refunds never count
       // in profit.
-      const paidRefundRows = (await db.select().from(schema.refunds)).filter(
-        (r) =>
-          r.status === "paid" && inPeriod(r.paidDate || r.refundDate),
-      );
+      const paidRefundRows = (
+        await db
+          .select()
+          .from(schema.refunds)
+          .where(eq(schema.refunds.status, "paid"))
+      ).filter((r) => inPeriod(r.paidDate || r.refundDate));
       // Waste loss counts once, in the period of the waste date.
-      const wasteRows = (await db.select().from(schema.wasteLog)).filter((w) =>
-        inPeriod(w.wasteDate),
-      );
+      const wasteRows = await db
+        .select()
+        .from(schema.wasteLog)
+        .where(
+          and(
+            sql`${schema.wasteLog.wasteDate} >= ${fromDay}`,
+            sql`${schema.wasteLog.wasteDate} <= ${todayKey}`,
+          ),
+        );
       // Short / over cash at Cash Out (owner rule 2026-12-17,
       // Loss hisaab): counted drawer cash against expected cash.
       // Short is money missing — a real loss, counted in Total
       // Loss in the period of the Cash Out. Over is extra cash
       // found — it comes off Total Loss.
-      const cashOutRows = (await db.select().from(schema.cashSummaries)).filter(
-        (r) => inPeriod(bahrainDayKey(r.createdAt)),
-      );
+      const cashOutRows = await db
+        .select()
+        .from(schema.cashSummaries)
+        .where(
+          and(
+            sql`${schema.cashSummaries.createdAt} >= ${plFromMs}`,
+            sql`${schema.cashSummaries.createdAt} < ${plToMs}`,
+          ),
+        );
       // Refunds still to pay (pending / approved, any date until
       // paid): shown in Loss with full detail — they join Total
       // Loss only when marked paid, in that period, never twice.
-      const pendingRefundRows = (await db.select().from(schema.refunds)).filter(
-        (r) => r.status !== "paid",
-      );
+      const pendingRefundRows = await db
+        .select()
+        .from(schema.refunds)
+        .where(ne(schema.refunds.status, "paid"));
       const branchList = await loadBranches(ctx);
       const branchNameOf = (code: string) =>
         branchList.find((b) => b.code === code)?.name ?? code;
@@ -12476,7 +12737,13 @@ export const Actions = {
         branches,
         details: await (async () => {
           // Items text for void / cancelled bills, 1 by 1.
-          const lineRows = await db.select().from(schema.billLines);
+          const detailIds = [...voided, ...cancelled].map((r) => r.id);
+          const lineRows = detailIds.length
+            ? await db
+                .select()
+                .from(schema.billLines)
+                .where(inArray(schema.billLines.billId, detailIds))
+            : [];
           const itemsOf = (billId: number) =>
             lineRows
               .filter((l) => l.billId === billId)
@@ -15248,9 +15515,12 @@ const resultV283 = { request: purchaseRequestOut(row) };
           .from(schema.managerExpenses)
           .orderBy(desc(schema.managerExpenses.id))
       ).filter((e) => inPeriod(e.expenseDate));
-      const cashOutEntries = (await db.select().from(schema.cashMovements)).filter(
-        (m) => m.kind === "out" && inPeriod(bahrainDayKey(m.createdAt)),
-      );
+      const cashOutEntries = (
+        await db
+          .select()
+          .from(schema.cashMovements)
+          .where(eq(schema.cashMovements.kind, "out"))
+      ).filter((m) => inPeriod(bahrainDayKey(m.createdAt)));
       const branches = (await loadBranches(ctx)).map((branch) => {
         const mine = expenseRows.filter((e) => e.branchCode === branch.code);
         const managerExpenseFils = mine.reduce((s, e) => s + e.amountFils, 0);
@@ -15342,11 +15612,17 @@ const resultV283 = { request: purchaseRequestOut(row) };
       };
       if (!billNo) return empty;
       const db = ctx.db<typeof schema>();
-      const rows = (await db.select().from(schema.bills)).filter(
-        (r) =>
-          r.billNo === billNo &&
-          (!codeMatch || r.branchCode === codeMatch[1]),
-      );
+      const rows = await db
+        .select()
+        .from(schema.bills)
+        .where(
+          and(
+            eq(schema.bills.billNo, billNo),
+            ...(codeMatch
+              ? [eq(schema.bills.branchCode, codeMatch[1] ?? "")]
+              : []),
+          ),
+        );
       // A paid bill is the refundable one; otherwise show what was
       // found so the manager sees why it cannot be refunded.
       const bill =
@@ -15666,7 +15942,27 @@ const resultV283 = { ok: true, id: inserted[0]?.id ?? 0 };
             : args.period === "last30"
               ? bahrainDayKey(bahrainDayStart(29))
               : `${todayKey.slice(0, 7)}-01`;
-      const rows = await db.select().from(schema.bills);
+      const rows = await db
+        .select({
+          id: schema.bills.id,
+          branchCode: schema.bills.branchCode,
+          billNo: schema.bills.billNo,
+          orderType: schema.bills.orderType,
+          payment: schema.bills.payment,
+          paymentSplits: schema.bills.paymentSplits,
+          totalFils: schema.bills.totalFils,
+          vatFils: schema.bills.vatFils,
+          status: schema.bills.status,
+          createdAt: schema.bills.createdAt,
+          closedAt: schema.bills.closedAt,
+        })
+        .from(schema.bills)
+        .where(
+          and(
+            eq(schema.bills.status, "paid"),
+            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${dayStartMs(fromDay)}`,
+          ),
+        ) as BillRow[];
       // Only paid bills are payment received; a bill belongs to
       // the day it was settled (same day rule as VAT / Profit).
       // Void bills never count.
@@ -15775,35 +16071,46 @@ const resultV283 = { ok: true, id: inserted[0]?.id ?? 0 };
     async handler(ctx, args) {
       await requireFinance(ctx, args.token);
       const db = ctx.db<typeof schema>();
-      const effectiveAt = (r: BillRow) => r.closedAt ?? r.createdAt;
       const needle = args.search.trim().toLowerCase();
-      const rows = (
-        await db
-          .select()
-          .from(schema.bills)
-          .orderBy(desc(schema.bills.id))
-      ).filter((r) => {
-        if (args.branchCode && r.branchCode !== args.branchCode)
-          return false;
-        if (args.status !== "all" && r.status !== args.status) return false;
-        // Running orders stay visible in every date filter even if
-        // punched earlier — they are still open right now.
-        if (args.scope !== "all" && r.status !== "open") {
-          const { fromDay, toDay } = periodRange(args.scope);
-          const key = bahrainDayKey(effectiveAt(r));
-          if (key < fromDay || key > toDay) return false;
-        }
-        if (needle) {
-          const invoice = `ld-${r.branchCode.toLowerCase()}-${r.billNo}`;
-          const hay =
-            `${r.billNo} ${invoice} ${r.orderType} ${r.payment}`.toLowerCase();
-          if (!hay.includes(needle)) return false;
-        }
-        return true;
-      });
-      const picked = rows.slice(0, args.limit);
+      // Chhaant database ke andar (v297): pehle saaray bill
+      // aur saari lines uth kar phir 150 chune jaate thay.
+      const conds: any[] = [];
+      if (args.branchCode)
+        conds.push(eq(schema.bills.branchCode, args.branchCode));
+      if (args.status !== "all")
+        conds.push(eq(schema.bills.status, args.status));
+      if (args.scope !== "all") {
+        const { fromDay, toDay } = periodRange(args.scope);
+        const fromMs = dayStartMs(fromDay);
+        const toMs = dayStartMs(toDay) + 24 * 60 * 60 * 1000;
+        conds.push(
+          sql`(${schema.bills.status} = 'open' or (coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${fromMs} and coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) < ${toMs}))`,
+        );
+      }
+      if (needle) {
+        const like = `%${needle}%`;
+        conds.push(
+          sql`(cast(${schema.bills.billNo} as text) like ${like} or lower(${schema.bills.orderType}) like ${like} or lower(${schema.bills.payment}) like ${like} or lower('ld-' || ${schema.bills.branchCode} || '-' || cast(${schema.bills.billNo} as text)) like ${like})`,
+        );
+      }
+      const picked = await db
+        .select()
+        .from(schema.bills)
+        .where(conds.length ? and(...conds) : undefined)
+        .orderBy(desc(schema.bills.id))
+        .limit(args.limit);
       const allBranches = await loadBranches(ctx);
-      const lines = await db.select().from(schema.billLines);
+      const lines = picked.length
+        ? await db
+            .select()
+            .from(schema.billLines)
+            .where(
+              inArray(
+                schema.billLines.billId,
+                picked.map((r) => r.id),
+              ),
+            )
+        : [];
       const byBill = new Map<number, LineRow[]>();
       for (const line of lines) {
         const list = byBill.get(line.billId) ?? [];
@@ -16078,7 +16385,27 @@ const resultV283 = { ok: true, id: inserted[0]?.id ?? 0 };
       const db = ctx.db<typeof schema>();
       const { fromDay, toDay } = periodRange(args.period);
       const branches = await loadBranches(ctx);
-      const rows = await db.select().from(schema.bills);
+      const rows = await db
+        .select({
+          id: schema.bills.id,
+          branchCode: schema.bills.branchCode,
+          billNo: schema.bills.billNo,
+          orderType: schema.bills.orderType,
+          payment: schema.bills.payment,
+          paymentSplits: schema.bills.paymentSplits,
+          totalFils: schema.bills.totalFils,
+          vatFils: schema.bills.vatFils,
+          status: schema.bills.status,
+          createdAt: schema.bills.createdAt,
+          closedAt: schema.bills.closedAt,
+        })
+        .from(schema.bills)
+        .where(
+          and(
+            eq(schema.bills.status, "paid"),
+            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${dayStartMs(fromDay)}`,
+          ),
+        ) as BillRow[];
       // Only paid bills are cash received; a bill belongs to the
       // day it was settled (same day rule as Payments). Void,
       // cancelled and running orders never count.
@@ -18389,7 +18716,19 @@ const resultV283 = { id: itemId, categoryId };
             JSON.parse(existing[0].snapshot || "{}") as unknown,
           );
           if (parsed.success) {
-            const allBillRows = await db.select().from(schema.bills);
+            const allBillRows = await db
+              .select({
+                id: schema.bills.id,
+                branchCode: schema.bills.branchCode,
+                payment: schema.bills.payment,
+                paymentSplits: schema.bills.paymentSplits,
+                totalFils: schema.bills.totalFils,
+                vatFils: schema.bills.vatFils,
+                status: schema.bills.status,
+                createdAt: schema.bills.createdAt,
+                closedAt: schema.bills.closedAt,
+              })
+              .from(schema.bills) as BillRow[];
             const top = await loadTopSaleCycle(
               ctx,
               await loadBranches(ctx),
@@ -18440,7 +18779,19 @@ const resultV283 = { id: itemId, categoryId };
               JSON.parse(dup.snapshot || "{}") as unknown,
             );
             if (parsed.success) {
-              const allBillRows = await db.select().from(schema.bills);
+              const allBillRows = await db
+              .select({
+                id: schema.bills.id,
+                branchCode: schema.bills.branchCode,
+                payment: schema.bills.payment,
+                paymentSplits: schema.bills.paymentSplits,
+                totalFils: schema.bills.totalFils,
+                vatFils: schema.bills.vatFils,
+                status: schema.bills.status,
+                createdAt: schema.bills.createdAt,
+                closedAt: schema.bills.closedAt,
+              })
+              .from(schema.bills) as BillRow[];
               const top = await loadTopSaleCycle(
                 ctx,
                 await loadBranches(ctx),
@@ -18733,7 +19084,19 @@ const resultV283 = { id: itemId, categoryId };
       // Top Total Sale cycle: if this was the last active branch
       // to Cash Out, the top total resets now (next day starts);
       // otherwise it stays exactly as it was.
-      const allBillRows = await db.select().from(schema.bills);
+      const allBillRows = await db
+              .select({
+                id: schema.bills.id,
+                branchCode: schema.bills.branchCode,
+                payment: schema.bills.payment,
+                paymentSplits: schema.bills.paymentSplits,
+                totalFils: schema.bills.totalFils,
+                vatFils: schema.bills.vatFils,
+                status: schema.bills.status,
+                createdAt: schema.bills.createdAt,
+                closedAt: schema.bills.closedAt,
+              })
+              .from(schema.bills) as BillRow[];
       const top = await loadTopSaleCycle(
         ctx,
         await loadBranches(ctx),
