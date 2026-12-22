@@ -1,0 +1,45 @@
+name: Deploy Lofty POS v297
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy-v297.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack v297 to root and verify
+        run: |
+          set -euo pipefail
+          test -f lofty-pos-live-v297.zip
+          rm -rf /tmp/unpack && mkdir -p /tmp/unpack
+          unzip -q -o lofty-pos-live-v297.zip -d /tmp/unpack
+          ls -la /tmp/unpack
+          src=/tmp/unpack
+          count=$(find /tmp/unpack -mindepth 1 -maxdepth 1 | wc -l)
+          if [ "$count" -eq 1 ]; then
+            only=$(find /tmp/unpack -mindepth 1 -maxdepth 1)
+            if [ -d "$only" ]; then src="$only"; fi
+          fi
+          echo "Copying from: $src"
+          ls -la "$src"
+          cp -a "$src"/. ./
+          rm -f lofty-pos-live-v297.zip
+          rm -f .github/workflows/deploy-v297.yml
+          for p in README.md drizzle package.json public render.yaml server shim; do
+            if [ ! -e "$p" ]; then echo "MISSING: $p"; ls -la; exit 1; fi
+            echo "OK: $p"
+          done
+          grep -m1 -i "297" README.md || true
+      - name: Commit unpacked v297
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Deploy Lofty POS v297 to live (unpack zip to root)"
+          git push
