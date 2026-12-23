@@ -18,7 +18,7 @@
  * lofty-pos-shell-v5) so an offline reopen can never run an
  * old POS version (bug fix 2026-12-18).
  */
-const CACHE_VERSION = "v85";
+const CACHE_VERSION = "v86";
 const CACHE_NAME = `lofty-pos-pwa-${CACHE_VERSION}`;
 
 self.addEventListener("install", (event) => {
