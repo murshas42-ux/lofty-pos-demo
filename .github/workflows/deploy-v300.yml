@@ -1,0 +1,36 @@
+name: Deploy v300
+on:
+  push:
+    paths:
+      - '.github/workflows/deploy-v300.yml'
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack and verify v300
+        run: |
+          set -euo pipefail
+          test -f lofty-pos-live-v300.zip
+          rm -rf /tmp/v300 && mkdir -p /tmp/v300
+          unzip -q lofty-pos-live-v300.zip -d /tmp/v300
+          SRC=$(find /tmp/v300 -maxdepth 2 -name package.json -printf '%h\n' | head -1)
+          echo "SRC=$SRC"
+          test -n "$SRC"
+          grep -R "v300" "$SRC/public" "$SRC/README.md" >/dev/null
+          grep -R "lofty-pos-v85" "$SRC/public/sw.js"
+          grep -R "Version 1" "$SRC/README.md" "$SRC/public" >/dev/null
+          node --check "$SRC/server/index.js"
+          node --check "$SRC/public/app.js"
+          cp -a "$SRC/." .
+          rm -f lofty-pos-live-v300.zip
+          rm -f lofty-pos-live-v299.zip
+          rm -rf .github
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Deploy Lofty POS v300 live"
+          git push
