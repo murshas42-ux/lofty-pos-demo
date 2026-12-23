@@ -1,0 +1,60 @@
+name: Deploy v297 rollback
+on:
+  push:
+    paths:
+      - '.github/workflows/deploy-v297-rollback.yml'
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Unpack v297 rollback and verify sw v86
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f lofty-pos-live-v297-rollback.zip
+          unzip -l lofty-pos-live-v297-rollback.zip | head -n 100
+          rm -rf /tmp/pkg && mkdir -p /tmp/pkg
+          unzip -q lofty-pos-live-v297-rollback.zip -d /tmp/pkg
+          SRC=/tmp/pkg
+          if [ ! -f "$SRC/package.json" ]; then
+            FOUND=$(find /tmp/pkg -maxdepth 3 -name package.json | head -n 1)
+            test -n "$FOUND"
+            SRC=$(dirname "$FOUND")
+          fi
+          echo "Source: $SRC"
+          ls -la "$SRC"
+          test -f "$SRC/package.json"
+          echo 'Service worker files:'
+          find "$SRC" \( -iname '*sw*.js' -o -iname '*service*worker*' \) -print
+          echo 'v86 matches:'
+          grep -RInE 'v86' "$SRC/public" "$SRC/server" 2>/dev/null | head -n 50 || true
+          grep -RqE 'v86' "$SRC/public"
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github ! -name lofty-pos-live-v297-rollback.zip -exec rm -rf {} +
+          cp -a "$SRC"/. .
+          rm -f lofty-pos-live-v297-rollback.zip
+          grep -RInE 'v86' public | head -n 50
+          ls -la
+      - name: Install and build
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f package-lock.json ]; then npm ci --ignore-scripts || npm install --ignore-scripts; else npm install --ignore-scripts; fi
+          npm run build --if-present
+          if [ -f server/index.js ]; then node --check server/index.js; fi
+      - name: Commit unpacked v297
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git status --short
+          if git diff --cached --quiet; then echo 'No changes'; exit 0; fi
+          git commit -m 'Rollback live to v297 (sw v86)'
+          git push
