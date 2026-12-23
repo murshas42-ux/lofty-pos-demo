@@ -13,23 +13,25 @@ jobs:
           test -f lofty-pos-live-v299.zip
           rm -rf /tmp/pkg && mkdir -p /tmp/pkg
           unzip -q lofty-pos-live-v299.zip -d /tmp/pkg
-          find /tmp/pkg -maxdepth 4 -type f | sort | head -300
           SRC=/tmp/pkg
           if [ ! -f "$SRC/package.json" ]; then
             INNER=$(find /tmp/pkg -mindepth 2 -maxdepth 3 -name package.json -printf '%h\n' | head -1)
             test -n "$INNER"
             SRC="$INNER"
           fi
+          find "$SRC" -maxdepth 3 -type f | sort
           cat "$SRC/package.json"
           cat "$SRC/render.yaml"
           for p in package.json render.yaml server/main.js public/index.html public/sw.js; do
             test -f "$SRC/$p"
           done
-          grep -RIn "Version 1.0" "$SRC/public" | head
-          grep -n "lofty-pos-v84" "$SRC/public/sw.js"
+          grep -Rq "Version 1.0" "$SRC/public"
+          echo "Version 1.0 found"
+          grep -q "lofty-pos-v84" "$SRC/public/sw.js"
+          echo "sw v84 found"
           node --check "$SRC/server/main.js"
           node --check "$SRC/public/sw.js"
-          grep -n "lofty-donut-pos" "$SRC/render.yaml"
+          grep -q "lofty-donut-pos" "$SRC/render.yaml"
           rsync -a --delete --exclude '.git/' --exclude '.github/' "$SRC/" ./
           rm -f lofty-pos-live-v299.zip .github/workflows/deploy-v299.yml
           ls -la
