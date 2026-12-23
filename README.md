@@ -1,50 +1,27 @@
-v297 raftaar + ghalat khaali screen + Daily Sales label
-(2026-12-22, 8400 bill ke baad har screen slow, Loading,
-Top Selling 0, Accounts offline zero, BD22371... kata
-hua, scroll par dohari likhai): saari bhaari report
-query SQL filter/aggregate par, bills/lines sirf zaroori,
-database index, server read cache 15 second (naya bill
-aate hi cache saaf), gzip. Phone par cached screen foran
-khulti hai aur peeche fresh data aata hai; login ke baad
-baaki screens peeche preload hoti hain; internet ho aur
-server slow ho to jhooti zero screen nahi aati. Daily
-Sales chart neeche, BD label poora aur title se alag.
-Bari raqam kata nahi, poori dikhti hai. v296 ke blur/
-kampna/Pending sync/auto-refresh fix shaamil. Menu 149,
-drawer/settings band waisay hi. Service worker v82.
-Local 8400 bill test: Manager/Accounts/Branch/Store
-login aur dashboard sab 200, Top Selling qty 11208,
-sales BD19740.000 local, bills 8400, menu 149/18.
-Live link par kuch nahi dala, live data nahi chhua.
-Free server so kar uthay to pehli dafa phir bhi dair
-lag sakti hai; asal iPhone verdict baaki hai.
+v299 (2026-12-23, user: "Update kr dy ab"): preview wala
+saara kaam live link ke liye — compact drawer, My Profile
+compact, Storage + select delete + backup PDF, SUPPORT ke
+andar Error / Bug Log aur Contact Us (sobanraja444@gmail.com,
++97335581226, English WhatsApp paigham), backup
+Print/PDF/Photo + calendar, Dashboard calendar, short/over
+notification fix, report par asal Lofty logo. Menu 149/18.
+Live demo data pehle hi zero saaf hai; ye package koi demo
+sale/backup wapas nahi lata (seed sirf khaali menu ke liye).
+Service worker v84.
 
-v296 Dashboard dhundla/kampna + Pending sync patti +
-khud taaza (2026-12-22, owner video 08:42: upar wala
-hissa dhundla, poori screen kamp rahi hai; "Pending
-sync: 4 saved on this device" wali patti yahan nahi
-aani chahiye; branch bill manager mein refresh ke
-bagair khud aana chahiye): Manager header/Search poora
-solid safed, backdrop blur/fade band, bhaari saaye aur
-fade animation band taake scroll par screen na kampe
-aur likhai dohari na dikhe. Pending sync wali patti
-hata di (chota Sync nishan waisa hi hai; offline wali
-patti sirf internet band honay par aati hai). Manager
-Dashboard har 5 second mein khud taaza hota hai,
-peeche khula ho tab bhi (pehle 15 second tha).
-Menu 149, drawer, demo logins/codes, baaki har
-setting waisi hi band. Service worker v81. Local
-aazmaya: menu 149/18, header safed blur none, Pending
-sync patti nahi aayi, Dashboard khula rakh kar branch
-bill banaya to bina refresh BD 1.700 / Total Orders 1
-khud aa gaya; phone+PC tasveer scroll karke li.
-Live link par builder ne kuch nahi dala, live data
-(8400 test bill) nahi chhua — package tayyar hai,
-daalna parent ka kaam hai, user ke kehne par hi.
-Asal iPhone par kampna abhi unverified hai. Demo
-logins/codes screen par hain (user ki checking ke
-liye); manager ko bhejne / asal istemal se pehle
-replace/remove lazmi hai.
+v298 pehle wali setting wapas (2026-12-22, user: jo pehle
+setting thi wahi chahiye, sirf upar top par blur screen nahi
+chahiye thi): v295 ki pehli screen, layout, drawer, settings,
+saaye aur fade bilkul waisay hi. Sirf Manager header/Search
+par backdrop blur band aur solid safed. v296/v297 ke bhaari
+saaye halke karna, fade band karna aur card shadow badalna
+WAPAS le liya. Andar ke invisible fix rakhe hain: raftaar
+(SQL aggregate/index/cache/gzip), Pending sync patti nahi,
+Manager Dashboard khud taaza, jhooti zero screen nahi,
+Daily Sales label title se alag, bari raqam poori. Menu 149,
+demo logins/codes waisay hi. Service worker v83.
+Live link par kuch nahi dala; pehle user preview check kare,
+phir us ke kehne par update.
 
 v295 branch login fix (2026-12-22, user tasveer: Zallaq
 Branch Login par laal "Invalid input", demo login sahi

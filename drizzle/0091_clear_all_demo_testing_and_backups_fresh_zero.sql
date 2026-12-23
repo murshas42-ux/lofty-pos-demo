@@ -1,0 +1,53 @@
+DELETE FROM bill_ingredient_usage;
+--> statement-breakpoint
+DELETE FROM bill_lines;
+--> statement-breakpoint
+DELETE FROM bills;
+--> statement-breakpoint
+DELETE FROM cash_movements;
+--> statement-breakpoint
+DELETE FROM cash_summaries;
+--> statement-breakpoint
+DELETE FROM void_approvals;
+--> statement-breakpoint
+DELETE FROM staff_punches;
+--> statement-breakpoint
+DELETE FROM attendance;
+--> statement-breakpoint
+DELETE FROM manager_expenses;
+--> statement-breakpoint
+DELETE FROM refunds;
+--> statement-breakpoint
+DELETE FROM waste_log;
+--> statement-breakpoint
+DELETE FROM daily_inventory_lines;
+--> statement-breakpoint
+DELETE FROM daily_inventory_sheets;
+--> statement-breakpoint
+DELETE FROM additional_orders;
+--> statement-breakpoint
+DELETE FROM inventory_receipts;
+--> statement-breakpoint
+DELETE FROM purchase_requests;
+--> statement-breakpoint
+DELETE FROM sent_inventory;
+--> statement-breakpoint
+DELETE FROM daily_backups;
+--> statement-breakpoint
+DELETE FROM security_events;
+--> statement-breakpoint
+DELETE FROM login_attempts;
+--> statement-breakpoint
+DELETE FROM branch_presence;
+--> statement-breakpoint
+DELETE FROM processed_client_refs;
+--> statement-breakpoint
+UPDATE stock_items SET quantity_milli = 0;
+--> statement-breakpoint
+UPDATE store_stock_items SET quantity_milli = 0, quantity_text = '';
+--> statement-breakpoint
+UPDATE suppliers SET balance_due_fils = 0;
+--> statement-breakpoint
+DELETE FROM settings WHERE key IN ('topSaleCycle', 'lastBackupAt') OR key LIKE 'notificationsCleared:%' OR key LIKE 'shiftClaim:%';
+--> statement-breakpoint
+DELETE FROM sqlite_sequence WHERE name IN ('bills', 'bill_lines', 'bill_ingredient_usage', 'cash_movements', 'cash_summaries', 'void_approvals', 'staff_punches', 'attendance', 'manager_expenses', 'refunds', 'waste_log', 'daily_inventory_sheets', 'daily_inventory_lines', 'additional_orders', 'inventory_receipts', 'purchase_requests', 'sent_inventory', 'daily_backups', 'security_events', 'processed_client_refs');

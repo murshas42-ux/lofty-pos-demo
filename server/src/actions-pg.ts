@@ -10,7 +10,7 @@ z,
 type ActionsModule,
 type Ctx,
 } from "@hatch/space-sdk";
-import { and, asc, desc, eq, getTableName, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableName, gt, inArray, lt, lte, ne, sql } from "drizzle-orm";
 import * as schema from "./schema-pg";
 
 // Money is stored in fils (1 BD = 1000 fils) so totals never drift.
@@ -1309,13 +1309,8 @@ async function loadShiftStatus(
           sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) > ${sinceMs}`,
         ),
       );
-    // PostgreSQL sum() numeric lafzon mein deta hai
-    // ("1700"), SQLite number deta hai — jawab ki shakal
-    // jaanch (z.number) lafzon par "Invalid input" de kar
-    // branch login band kar deti thi (v295, user tasveer
-    // 2026-12-22 Zallaq). Number bana kar do, dono par.
-    shiftSalesFils = Number(agg?.sales ?? 0);
-    shiftBills = Number(agg?.n ?? 0);
+    shiftSalesFils = agg?.sales ?? 0;
+    shiftBills = agg?.n ?? 0;
   }
   return {
     unlocked: afterCashOut,
@@ -3023,6 +3018,11 @@ const dashboardPeriodSchema = z.enum([
   "weekly",
   "monthly",
   "yearly",
+  // Calendar (owner order 2026-12-23): menu mein Calendar
+  // option, click par calendar khulta hai, pichla koi ek din
+  // chuno to usi ek din ki sale dikhti hai — ek ek karke har
+  // pichla din. Din "date" mein aata hai (Bahrain day key).
+  "day",
   "last7",
   "last30",
   "month",
@@ -3033,13 +3033,6 @@ const dayKeySchema = z
   .trim()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date.");
 
-// Raftaar (v297, 8,400 bill checking ke baad susti):
-// Bahrain din ki shuruaat millisecond mein, taake bill
-// database ke andar hi din se chhant jayein, saaray bill
-// server par utha kar nahi.
-function dayStartMs(dayKey: string): number {
-  return Date.parse(`${dayKey}T00:00:00Z`) - BH_OFFSET_MS;
-}
 function periodRange(
   period: ManagerPeriod | DashboardPeriod | "yearly",
 ): { fromDay: string; toDay: string } {
@@ -3055,6 +3048,25 @@ function periodRange(
             ? `${toDay.slice(0, 4)}-01-01`
             : `${toDay.slice(0, 7)}-01`;
   return { fromDay, toDay };
+}
+
+// Dashboard range with the Calendar day: period "day" needs the
+// picked Bahrain date and gives that one day only; a future or
+// unreal date is refused plainly. Every other period keeps its
+// old range exactly.
+function dashboardRange(
+  period: DashboardPeriod,
+  date?: string,
+): { fromDay: string; toDay: string } {
+  if (period !== "day") return periodRange(period);
+  if (!date) throw new Error("Pick a date from the calendar.");
+  const day = requireDayKey(date, "calendar");
+  if (day > bahrainDayKey(new Date())) {
+    throw new Error(
+      "That date is in the future. Pick today or an earlier date from the calendar.",
+    );
+  }
+  return { fromDay: day, toDay: day };
 }
 
 function requireDayKey(key: string, label: string): string {
@@ -5104,17 +5116,7 @@ async function buildCashSummary(
     .from(schema.bills)
     .where(eq(schema.bills.branchCode, branch.code))
     .orderBy(asc(schema.bills.id));
-  const allLines = billRows.length
-    ? await db
-        .select()
-        .from(schema.billLines)
-        .where(
-          inArray(
-            schema.billLines.billId,
-            billRows.map((r) => r.id),
-          ),
-        )
-    : [];
+  const allLines = await db.select().from(schema.billLines);
   const linesByBill = new Map<number, LineRow[]>();
   for (const line of allLines) {
     const list = linesByBill.get(line.billId) ?? [];
@@ -5755,6 +5757,429 @@ const BACKUP_TABLES: { name: string; table: unknown }[] = [
   { name: "purchaseRequests", table: schema.purchaseRequests },
   { name: "sentInventory", table: schema.sentInventory },
 ];
+// Storage (owner order 2026-12-23: "storage ka alag option
+// banao, kitni storage hai, kitni bhar gayi, kitni khaali"):
+// sirf Owner/Manager. Used hamesha asal recordon se gina jata
+// hai — har table ki har line ka asal size jod kar, koi
+// andaza ya jhoota number nahi. Total wohi hai jo manager
+// khud likhta hai (jo database/server plan liya, us ki GB);
+// total likha hi na ho to Free bhi nahi banta, screen saaf
+// bolti hai pehle total likho. Yehi ginti SQLite wali copy
+// aur PostgreSQL walay package dono par ek jaisi chalti hai.
+// Storage upgrade (owner order 2026-12-23, "Storage ko aur
+// upgrade kr"): har record ek hi dafa gina jata hai aur saath
+// saath apni branch ke hisay mein bhi jata hai, taake screen
+// par branch-wise aur record-wise dono hisaab saaf dikhe.
+// Bill ki lines apne bill ki branch mein, inventory lines
+// apni sheet ki branch mein. Menu, store stock, backups aur
+// system settings kisi ek branch ki nahi hain — woh "Shared /
+// System" mein alag dikhti hain, kisi branch par jhoota bojh
+// nahi dalta aur kuch do baar nahi gina jata.
+type StorageRecordKind = "bills" | "cash" | "inventory" | "staff" | "other";
+type StorageBranchKind = "branchCode" | "bill" | "sheet" | "shared";
+// Storage select-delete (owner order 2026-12-23: "storage
+// mein aisa system rakho, agar main koi cheez delete karna
+// chahoon to usko select karke delete bhi kar sakoon"):
+// sirf Owner/Manager. Har group ka pakka key hai; delete
+// sirf wohi table hoti hai jis par deletable laga hai.
+// Menu, logins/passwords, settings aur system hamesha
+// Protected hain — Storage se kabhi delete nahi hote,
+// galti se tick bhi nahi lag sakta. Naamon wali listain
+// (staff ke naam, supplier list, inventory item list,
+// Store Stock list) bhi protected hain; sirf un ke record
+// (haazri, kharcha, inventory sheet waghera) delete hote
+// hain, taake dukaan ka kaam dobara khara ho sake.
+type StorageGroupKey =
+  | "bills"
+  | "cash"
+  | "menu"
+  | "inventory"
+  | "staff"
+  | "expenses"
+  | "backups"
+  | "system";
+const storageDeleteCategorySchema = z.enum([
+  "bills",
+  "cash",
+  "inventory",
+  "staff",
+  "expenses",
+  "backups",
+]);
+type StorageTable = {
+  table: unknown;
+  branch: StorageBranchKind;
+  kind: StorageRecordKind;
+  deletable: boolean;
+};
+const storageTable = (
+  table: unknown,
+  branch: StorageBranchKind,
+  kind: StorageRecordKind,
+  deletable = false,
+): StorageTable => ({ table, branch, kind, deletable });
+const STORAGE_GROUPS: {
+  key: StorageGroupKey;
+  label: string;
+  tables: StorageTable[];
+}[] = [
+  {
+    key: "bills",
+    label: "Bills & Orders",
+    tables: [
+      storageTable(schema.bills, "branchCode", "bills", true),
+      storageTable(schema.billLines, "bill", "bills", true),
+      storageTable(schema.billIngredientUsage, "branchCode", "bills", true),
+    ],
+  },
+  {
+    key: "cash",
+    label: "Cash In / Cash Out",
+    tables: [
+      storageTable(schema.cashMovements, "branchCode", "cash", true),
+      storageTable(schema.cashSummaries, "branchCode", "cash", true),
+      storageTable(schema.voidApprovals, "branchCode", "cash", true),
+    ],
+  },
+  {
+    // Protected: menu kabhi Storage se delete nahi hota.
+    key: "menu",
+    label: "Menu",
+    tables: [
+      storageTable(schema.categories, "shared", "other"),
+      storageTable(schema.items, "shared", "other"),
+      storageTable(schema.itemIngredients, "shared", "other"),
+    ],
+  },
+  {
+    key: "inventory",
+    label: "Inventory & Stock",
+    tables: [
+      storageTable(schema.stockItems, "branchCode", "inventory", true),
+      storageTable(schema.dailyInventorySheets, "branchCode", "inventory", true),
+      storageTable(schema.dailyInventoryLines, "sheet", "inventory", true),
+      // Item list protected — naam rehte hain.
+      storageTable(schema.inventoryCatalog, "shared", "inventory"),
+      storageTable(schema.additionalOrders, "branchCode", "inventory", true),
+      storageTable(schema.inventoryReceipts, "branchCode", "inventory", true),
+      // Store Stock list protected — naam rehte hain.
+      storageTable(schema.storeStockItems, "shared", "inventory"),
+      storageTable(schema.purchaseRequests, "shared", "inventory", true),
+      storageTable(schema.sentInventory, "branchCode", "inventory", true),
+    ],
+  },
+  {
+    key: "staff",
+    label: "Staff & Check-In",
+    tables: [
+      // Staff ke naam protected — sirf haazri/check-in record.
+      storageTable(schema.staff, "branchCode", "staff"),
+      storageTable(schema.attendance, "branchCode", "staff", true),
+      storageTable(schema.staffPunches, "branchCode", "staff", true),
+    ],
+  },
+  {
+    key: "expenses",
+    label: "Expenses, Suppliers, Waste & Refunds",
+    tables: [
+      storageTable(schema.managerExpenses, "branchCode", "other", true),
+      // Supplier list protected — naam/number rehte hain.
+      storageTable(schema.suppliers, "shared", "other"),
+      storageTable(schema.wasteLog, "branchCode", "other", true),
+      storageTable(schema.refunds, "branchCode", "other", true),
+    ],
+  },
+  {
+    key: "backups",
+    label: "Backups",
+    tables: [storageTable(schema.dailyBackups, "shared", "other", true)],
+  },
+  {
+    // Protected: settings, logins, passwords, security —
+    // Storage se kabhi delete nahi hote.
+    key: "system",
+    label: "Settings & System",
+    tables: [
+      storageTable(schema.settings, "shared", "other"),
+      storageTable(schema.branchPresence, "branchCode", "other"),
+      storageTable(schema.securityEvents, "branchCode", "other"),
+      storageTable(schema.authSessions, "branchCode", "other"),
+      storageTable(schema.loginAttempts, "shared", "other"),
+      storageTable(schema.securityState, "shared", "other"),
+      storageTable(schema.processedClientRefs, "shared", "other"),
+    ],
+  },
+];
+const storageBucketResponse = z.object({
+  records: z.number(),
+  bytes: z.number(),
+  sharePct: z.number(),
+  billRecords: z.number(),
+  cashRecords: z.number(),
+  inventoryRecords: z.number(),
+  staffRecords: z.number(),
+  otherRecords: z.number(),
+});
+const storageResponse = z.object({
+  totalBytes: z.number(),
+  usedBytes: z.number(),
+  freeBytes: z.number().nullable(),
+  overBytes: z.number(),
+  usedPct: z.number().nullable(),
+  freePct: z.number().nullable(),
+  // Warning ki haddain server se pakki: 75% par warning,
+  // 90% par critical, 100% full, us se oopar over. Total
+  // likha na ho to not_set — Free ka jhoota number kabhi nahi.
+  status: z.enum([
+    "not_set",
+    "healthy",
+    "warning",
+    "critical",
+    "full",
+    "over",
+  ]),
+  totalRecords: z.number(),
+  measuredAt: z.string(),
+  groups: z.array(
+    z.object({
+      key: z.string(),
+      label: z.string(),
+      records: z.number(),
+      bytes: z.number(),
+      sharePct: z.number(),
+      // Select-delete: is group mein kitna hissa tick karke
+      // delete ho sakta hai, aur group delete wala hai bhi
+      // ya Protected hai (Menu / Settings & System).
+      deletable: z.boolean(),
+      deletableRecords: z.number(),
+      deletableBytes: z.number(),
+    }),
+  ),
+  // Har saved backup alag bhi select ho sakta hai.
+  backups: z.array(
+    z.object({
+      id: z.number(),
+      backupDate: z.string(),
+      kind: z.string(),
+      totalRecords: z.number(),
+      sizeBytes: z.number(),
+      bytes: z.number(),
+    }),
+  ),
+  branches: z.array(
+    storageBucketResponse.extend({
+      code: z.string(),
+      name: z.string(),
+      active: z.boolean(),
+    }),
+  ),
+  shared: storageBucketResponse,
+});
+type StorageBucket = {
+  records: number;
+  bytes: number;
+  billRecords: number;
+  cashRecords: number;
+  inventoryRecords: number;
+  staffRecords: number;
+  otherRecords: number;
+};
+const emptyStorageBucket = (): StorageBucket => ({
+  records: 0,
+  bytes: 0,
+  billRecords: 0,
+  cashRecords: 0,
+  inventoryRecords: 0,
+  staffRecords: 0,
+  otherRecords: 0,
+});
+async function measureStorage(
+  ctx: Ctx,
+): Promise<z.infer<typeof storageResponse>> {
+  const db = ctx.db<typeof schema>();
+  const encoder = new TextEncoder();
+  const branchList = await loadBranches(ctx);
+  const branchBuckets = new Map<
+    string,
+    StorageBucket & { code: string; name: string; active: boolean }
+  >(
+    branchList.map((branch) => [
+      branch.code,
+      {
+        ...emptyStorageBucket(),
+        code: branch.code,
+        name: branch.name,
+        active: branch.active,
+      },
+    ]),
+  );
+  const shared = emptyStorageBucket();
+  // Bill lines / inventory lines par branch code nahi hota —
+  // un ki branch apne bill / sheet se milti hai.
+  const billBranchById = new Map<number, string>();
+  for (const row of await db
+    .select({ id: schema.bills.id, branchCode: schema.bills.branchCode })
+    .from(schema.bills)) {
+    billBranchById.set(row.id, row.branchCode.trim());
+  }
+  const sheetBranchById = new Map<number, string>();
+  for (const row of await db
+    .select({
+      id: schema.dailyInventorySheets.id,
+      branchCode: schema.dailyInventorySheets.branchCode,
+    })
+    .from(schema.dailyInventorySheets)) {
+    sheetBranchById.set(row.id, row.branchCode.trim());
+  }
+  const bucketFor = (code: string): StorageBucket => {
+    if (!code) return shared;
+    let bucket = branchBuckets.get(code);
+    if (!bucket) {
+      // Purani / band branch ka code record par reh gaya ho to
+      // woh record bhi saaf dikhe, shared mein chhupay nahi.
+      bucket = {
+        ...emptyStorageBucket(),
+        code,
+        name: code,
+        active: false,
+      };
+      branchBuckets.set(code, bucket);
+    }
+    return bucket;
+  };
+  const groups: {
+    key: StorageGroupKey;
+    label: string;
+    records: number;
+    bytes: number;
+    deletable: boolean;
+    deletableRecords: number;
+    deletableBytes: number;
+  }[] = [];
+  const backupItems: {
+    id: number;
+    backupDate: string;
+    kind: string;
+    totalRecords: number;
+    sizeBytes: number;
+    bytes: number;
+  }[] = [];
+  let usedBytes = 0;
+  let totalRecords = 0;
+  for (const group of STORAGE_GROUPS) {
+    let records = 0;
+    let bytes = 0;
+    let deletableRecords = 0;
+    let deletableBytes = 0;
+    for (const entry of group.tables) {
+      const rows = await db
+        .select()
+        .from(entry.table as typeof schema.bills);
+      records += rows.length;
+      for (const row of rows) {
+        const record = row as Record<string, unknown>;
+        const rowBytes = encoder.encode(JSON.stringify(row)).length;
+        bytes += rowBytes;
+        if (entry.deletable) {
+          deletableRecords += 1;
+          deletableBytes += rowBytes;
+        }
+        if (group.key === "backups") {
+          backupItems.push({
+            id: Number(record.id) || 0,
+            backupDate: String(record.backupDate ?? ""),
+            kind: String(record.kind ?? ""),
+            totalRecords: Number(record.totalRecords) || 0,
+            sizeBytes: Number(record.sizeBytes) || 0,
+            bytes: rowBytes,
+          });
+        }
+        const code =
+          entry.branch === "branchCode"
+            ? typeof record.branchCode === "string"
+              ? record.branchCode.trim()
+              : ""
+            : entry.branch === "bill"
+              ? (billBranchById.get(Number(record.billId)) ?? "")
+              : entry.branch === "sheet"
+                ? (sheetBranchById.get(Number(record.sheetId)) ?? "")
+                : "";
+        const bucket = bucketFor(code);
+        bucket.records += 1;
+        bucket.bytes += rowBytes;
+        if (entry.kind === "bills") bucket.billRecords += 1;
+        else if (entry.kind === "cash") bucket.cashRecords += 1;
+        else if (entry.kind === "inventory") bucket.inventoryRecords += 1;
+        else if (entry.kind === "staff") bucket.staffRecords += 1;
+        else bucket.otherRecords += 1;
+      }
+    }
+    groups.push({
+      key: group.key,
+      label: group.label,
+      records,
+      bytes,
+      deletable: group.tables.some((entry) => entry.deletable),
+      deletableRecords,
+      deletableBytes,
+    });
+    usedBytes += bytes;
+    totalRecords += records;
+  }
+  const storedTotal = Number(await storedSetting(ctx, "storageTotalBytes"));
+  const totalBytes =
+    Number.isFinite(storedTotal) && storedTotal > 0
+      ? Math.round(storedTotal)
+      : 0;
+  const usedPct =
+    totalBytes > 0
+      ? Math.round((usedBytes / totalBytes) * 100 * 100) / 100
+      : null;
+  const overBytes =
+    totalBytes > 0 ? Math.max(0, usedBytes - totalBytes) : 0;
+  const status: z.infer<typeof storageResponse>["status"] =
+    totalBytes <= 0
+      ? "not_set"
+      : overBytes > 0
+        ? "over"
+        : (usedPct ?? 0) >= 100
+          ? "full"
+          : (usedPct ?? 0) >= 90
+            ? "critical"
+            : (usedPct ?? 0) >= 75
+              ? "warning"
+              : "healthy";
+  const sharePct = (bytes: number) =>
+    usedBytes > 0 ? Math.round((bytes / usedBytes) * 100 * 100) / 100 : 0;
+  return {
+    totalBytes,
+    usedBytes,
+    freeBytes: totalBytes > 0 ? Math.max(0, totalBytes - usedBytes) : null,
+    overBytes,
+    usedPct,
+    freePct:
+      usedPct === null
+        ? null
+        : Math.round(Math.max(0, 100 - usedPct) * 100) / 100,
+    status,
+    totalRecords,
+    measuredAt: new Date().toISOString(),
+    groups: groups.map((group) => ({
+      ...group,
+      sharePct: sharePct(group.bytes),
+    })),
+    backups: backupItems.sort((a, b) => b.id - a.id),
+    branches: [...branchBuckets.values()]
+      .map((bucket) => ({ ...bucket, sharePct: sharePct(bucket.bytes) }))
+      .sort(
+        (a, b) =>
+          b.bytes - a.bytes ||
+          b.records - a.records ||
+          a.name.localeCompare(b.name),
+      ),
+    shared: { ...shared, sharePct: sharePct(shared.bytes) },
+  };
+}
 const BACKUP_DATE_KEYS = new Set([
   "createdAt",
   "closedAt",
@@ -6576,6 +7001,94 @@ async function buildNotifications(
           priority: "urgent",
           title: `${branchNameOf(r.branchCode, branches)} Branch Cash Out ${shortOver} — Manager approved`,
           detail: `${branchLabel(r.branchCode)} · Counted ${bdLabel(r.countedFils)} · Expected ${bdLabel(r.expectedFils)} · Manager approved — waiting for the branch to press Finish Cash Out. This notification and the Cash Out data stay here; the full Cash Out bill saves in Cash Out Bills on Finish.${r.reasonOption ? ` Reason: ${r.reasonOption}.` : ""}${r.managerReason.trim() ? ` ${r.managerReason.trim()}` : ""}`,
+          branchCode: r.branchCode,
+          branchName: branchNameOf(r.branchCode, branches),
+          target: "cashout",
+          amountFils: r.differenceFils,
+          createdAt: r.updatedAt.toISOString(),
+        });
+      }
+    }
+  }
+
+  // ---- Cash Out short/over refused / count changed
+  // (owner shikayat 2026-12-23: "Mjy notification ni aya
+  // jo udr short over hwa"). Pehle khabar sirf pending par
+  // thi: manager mana kar de aur branch dobara gin kar
+  // exact Cash Out kar de to short/over ki khabar ghanti
+  // se bilkul gayab ho jati thi — manager ko pata hi nahi
+  // chalta tha ke wahan farq aaya tha. Ab mana ki hui aur
+  // ginti badal kar band hui short/over ki khabar bhi
+  // rehti hai (Manager + Accounts, pichle 7 din, urgent —
+  // badge + sound), branch naam, farq, counted / expected
+  // aur branch ki wajah ke saath. Ek hi Cash Out ki do
+  // khabrein nahi: wahi ginti Cash Out bill ban kar save
+  // ho jaye to saved wali khabar hi rehti hai (offline
+  // review mana ho tab bhi), aur ginti badal kar nayi
+  // darkhwast ban jaye to purani band wali nahi, nayi
+  // wali khabar rehti hai.
+  if (!isStore) {
+    const weekAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const endedRows = await db
+      .select()
+      .from(schema.voidApprovals)
+      .where(
+        and(
+          eq(schema.voidApprovals.kind, "cashout"),
+          inArray(schema.voidApprovals.status, ["rejected", "cancelled"]),
+        ),
+      )
+      .orderBy(desc(schema.voidApprovals.id))
+      .limit(30);
+    const endedRecent = endedRows.filter(
+      (r) =>
+        r.differenceFils !== 0 && r.updatedAt.getTime() >= weekAgoMs,
+    );
+    if (endedRecent.length) {
+      const recentSummaries = await db
+        .select()
+        .from(schema.cashSummaries)
+        .orderBy(desc(schema.cashSummaries.id))
+        .limit(60);
+      for (const r of endedRecent) {
+        const alreadySaved = recentSummaries.some(
+          (sum) =>
+            sum.branchCode === r.branchCode &&
+            sum.countedFils === r.countedFils &&
+            sum.expectedFils === r.expectedFils &&
+            sum.differenceFils === r.differenceFils &&
+            sum.createdAt.getTime() >=
+              r.createdAt.getTime() - 10 * 60 * 1000,
+        );
+        if (alreadySaved) continue;
+        if (r.status === "cancelled") {
+          // Ginti badal kar nayi darkhwast bani ho to wohi
+          // nayi khabar is Cash Out ki khabar hai — purani
+          // band ginti ki alag khabar nahi banti.
+          const newer = await db
+            .select({ id: schema.voidApprovals.id })
+            .from(schema.voidApprovals)
+            .where(
+              and(
+                eq(schema.voidApprovals.branchCode, r.branchCode),
+                eq(schema.voidApprovals.kind, "cashout"),
+                gt(schema.voidApprovals.id, r.id),
+              ),
+            )
+            .limit(1);
+          if (newer.length) continue;
+        }
+        const refused = r.status === "rejected";
+        const shortOver =
+          r.differenceFils < 0
+            ? `SHORT by ${bdLabel(r.differenceFils)}`
+            : `OVER by ${bdLabel(r.differenceFils)}`;
+        push({
+          id: refused ? `cashout-refused:${r.id}` : `cashout-count-changed:${r.id}`,
+          kind: refused ? "cashout-refused" : "cashout-count-changed",
+          priority: "urgent",
+          title: `${branchNameOf(r.branchCode, branches)} Branch Cash Out ${shortOver} — ${refused ? "Manager refused" : "Count changed"}`,
+          detail: `${branchLabel(r.branchCode)} · Counted ${bdLabel(r.countedFils)} · Expected ${bdLabel(r.expectedFils)} · ${refused ? "Manager refused this count — Cash Out was not saved with this count, branch recounts." : "This count was closed without saving — Cash Out was not saved with this count."} This short/over notification stays here so the manager can see the difference happened.${r.reasonOption ? ` Reason: ${r.reasonOption}.` : ""}${r.managerReason.trim() ? ` ${r.managerReason.trim()}` : ""}`,
           branchCode: r.branchCode,
           branchName: branchNameOf(r.branchCode, branches),
           target: "cashout",
@@ -8227,17 +8740,7 @@ export const Actions = {
               )
             : toDay;
       const rows = inPeriod.slice(0, args.limit);
-      const lines = rows.length
-        ? await db
-            .select()
-            .from(schema.billLines)
-            .where(
-              inArray(
-                schema.billLines.billId,
-                rows.map((r) => r.id),
-              ),
-            )
-        : [];
+      const lines = await db.select().from(schema.billLines);
       const byBill = new Map<number, LineRow[]>();
       for (const line of lines) {
         const list = byBill.get(line.billId) ?? [];
@@ -8950,7 +9453,7 @@ export const Actions = {
   // list by itself and nothing can go stale or double.
   listManagerNotifications: defineAction({
     description:
-      "Notifications bell with badge count in Owner/Manager, Finance/Accounts and Store Keeper (never a branch): each section gets its own related notifications — Manager: Cash Out short/over waiting, Cash Out short/over manager-approved waiting for the branch Finish Cash Out press (the notification stays after manager approval, owner order 2026-12-21 — it never disappears; on Finish the saved Cash Out bill notification replaces it), Void Bill / Cancel Order waiting for the manager code, Daily Inventory sent, Daily Inventory edited, Received Inventory, low stock, Purchase Required, refunds still to pay, supplier balance due, void/cancelled bills today, running orders, waste, expenses, staff check-in not marked, and Daily/Weekly backup notification when the full day/week data is collected; Accounts: finance notifications including the Daily/Weekly backup-complete notification (backup controls stay manager-only); Store Keeper: store notifications only (Daily Inventory sent, Daily Inventory edited, Received Inventory, stock sent waiting, low stock, Purchase Required, waste). Each notification names the section it opens on tap. Download is in the list; clearing asks the Clear Notifications password only when that password is switched ON in Notification Settings (default OFF, owner order 2026-12-20; password set in Owner/Manager My Account, manager password until a separate one is set).",
+      "Notifications bell with badge count in Owner/Manager, Finance/Accounts and Store Keeper (never a branch): each section gets its own related notifications — Manager: Cash Out short/over waiting, Cash Out short/over manager-approved waiting for the branch Finish Cash Out press (the notification stays after manager approval, owner order 2026-12-21 — it never disappears; on Finish the saved Cash Out bill notification replaces it), Cash Out short/over the manager refused or whose count changed before saving (that notification stays for 7 days with branch, SHORT/OVER amount, counted / expected and the branch reason — refusing and recounting exact never makes the short/over notification disappear, owner complaint 2026-12-23; Manager and Accounts both get it, and when that same count later saves as a Cash Out bill the saved-bill notification replaces it so one Cash Out never shows twice), Void Bill / Cancel Order waiting for the manager code, Daily Inventory sent, Daily Inventory edited, Received Inventory, low stock, Purchase Required, refunds still to pay, supplier balance due, void/cancelled bills today, running orders, waste, expenses, staff check-in not marked, and Daily/Weekly backup notification when the full day/week data is collected; Accounts: finance notifications including the Daily/Weekly backup-complete notification (backup controls stay manager-only); Store Keeper: store notifications only (Daily Inventory sent, Daily Inventory edited, Received Inventory, stock sent waiting, low stock, Purchase Required, waste). Each notification names the section it opens on tap. Download is in the list; clearing asks the Clear Notifications password only when that password is switched ON in Notification Settings (default OFF, owner order 2026-12-20; password set in Owner/Manager My Account, manager password until a separate one is set).",
     request: z.object({ token: z.string().trim().min(1).max(200) }),
     response: z.object({
       role: z.enum(["manager", "accounts", "store"]),
@@ -9243,7 +9746,7 @@ export const Actions = {
 
   rejectVoidApproval: defineAction({
     description:
-      "Manager refused a branch approval request (Void Bill, Running Order Cancel, or Cash Out short/over) from the Owner/Manager section: the branch screen shows the refusal and the bill stays paid / the order stays open / the Cash Out does not save.",
+      "Manager refused a branch approval request (Void Bill, Running Order Cancel, or Cash Out short/over) from the Owner/Manager section: the branch screen shows the refusal and the bill stays paid / the order stays open / the Cash Out does not save. A refused Cash Out short/over keeps its notification in the Manager and Accounts bell for 7 days (branch, SHORT/OVER amount, counted / expected, branch reason) — refusing and then recounting exact never makes that notification disappear.",
     request: z.object({
       token: z.string().trim().min(1).max(200),
       id: z.number().int().positive(),
@@ -9398,13 +9901,7 @@ export const Actions = {
           .sort((a, b) => b.totalFils - a.totalFils);
       };
 
-      const topIds = [...new Set([...inPeriod, ...today].map((r) => r.id))];
-      const lines = topIds.length
-        ? await db
-            .select()
-            .from(schema.billLines)
-            .where(inArray(schema.billLines.billId, topIds))
-        : [];
+      const lines = await db.select().from(schema.billLines);
       const topOf = (list: BillRow[]) => {
         const ids = new Set(list.map((r) => r.id));
         const map = new Map<string, { qty: number; totalFils: number }>();
@@ -9634,17 +10131,7 @@ export const Actions = {
         // Poora check v289 band: Running Order 100 se zyada
         // hon to purana wala screen se gayab nahi hota.
         .limit(500);
-      const lines = rows.length
-        ? await db
-            .select()
-            .from(schema.billLines)
-            .where(
-              inArray(
-                schema.billLines.billId,
-                rows.map((r) => r.id),
-              ),
-            )
-        : [];
+      const lines = await db.select().from(schema.billLines);
       const byBill = new Map<number, LineRow[]>();
       for (const line of lines) {
         const list = byBill.get(line.billId) ?? [];
@@ -9698,17 +10185,7 @@ export const Actions = {
               (r.closedAt ?? r.createdAt).getTime() > hiddenUntilMs),
         )
         .slice(0, 200);
-      const lines = rows.length
-        ? await db
-            .select()
-            .from(schema.billLines)
-            .where(
-              inArray(
-                schema.billLines.billId,
-                rows.map((r) => r.id),
-              ),
-            )
-        : [];
+      const lines = await db.select().from(schema.billLines);
       const byBill = new Map<number, LineRow[]>();
       for (const line of lines) {
         const list = byBill.get(line.billId) ?? [];
@@ -10719,19 +11196,9 @@ export const Actions = {
       const todayKey = bahrainDayKey(new Date());
       const { fromDay, toDay } = periodRange(args.period);
       const billRows = await db
-        .select({
-          id: schema.bills.id,
-          branchCode: schema.bills.branchCode,
-          payment: schema.bills.payment,
-          paymentSplits: schema.bills.paymentSplits,
-          totalFils: schema.bills.totalFils,
-          vatFils: schema.bills.vatFils,
-          status: schema.bills.status,
-          createdAt: schema.bills.createdAt,
-          closedAt: schema.bills.closedAt,
-        })
+        .select()
         .from(schema.bills)
-        .orderBy(desc(schema.bills.id)) as BillRow[];
+        .orderBy(desc(schema.bills.id));
       const paidToday = billRows.filter(
         (r) =>
           r.status === "paid" &&
@@ -11013,10 +11480,13 @@ export const Actions = {
 
   getManagerDashboard: defineAction({
     description:
-      "Owner/Manager dashboard (separate from branch login), live figures for all Lofty branches with the dashboard period from the small Today pill button — Today, Weekly (last 7 days), Monthly (this calendar month) or Yearly (this calendar year): period sales, bills, VAT 10% and payment split for all branches and each branch apart, today's void bills, cancelled orders and running orders, each branch's Cash In/Cash Out shift state including a shift that was never cashed out (its sale stays visible across midnight), and the recent void bills with the manager's written reason for each. Sale data stays for the full month — the date changing never makes it disappear (owner rule 2026-12-17). The top Total Sale (topCycle) stays until EVERY active branch has done Cash Out covering its sale — some branches Cash Out (e.g. 6 of 12) and the top total does not drop; a branch that Cash Outs stays done and its sale after that Cash Out is next-day sale that does not show in the top until every branch has cashed out; only then the new day starts, the top resets and that held next-day sale shows, while old bills stay in history and reports. The date changing alone never resets the top. Branch count comes from the live branch list, so a newly added branch must also Cash Out and a closed branch does not hold the reset back. Every figure opens its detail in the dashboard — branches, bills, void, running and Cash Out sections read listManagerBills / listManagerCashSummaries. The dashboard home cards read salesSeries (Daily Sales line points for the selected period, paid bills only), orderTypes (Total Revenue donut split by Sit & Eat / Pickup / Car Pickup / Home Delivery plus any other real order type), Total Orders = period paid bills, periodOpenOrders (Running Orders opened in the selected period and still unpaid — the all-time openOrdersCount stays for the Sales Report summary) and topSelling (Top Selling list: item name, quantity sold and amount from the selected period's paid bill lines, most-sold first, top 6) — all zero/empty when nothing is sold, never sample figures, and no Best Employees or customer count anywhere (owner order 2026-12-18).",
+      "Owner/Manager dashboard (separate from branch login), live figures for all Lofty branches with the dashboard period from the small Today pill button — Today, Weekly (last 7 days), Monthly (this calendar month), Yearly (this calendar year) or Calendar (pick any one past day from the calendar; that one day's sales show, one day at a time): period sales, bills, VAT 10% and payment split for all branches and each branch apart, today's void bills, cancelled orders and running orders, each branch's Cash In/Cash Out shift state including a shift that was never cashed out (its sale stays visible across midnight), and the recent void bills with the manager's written reason for each. Sale data stays for the full month — the date changing never makes it disappear (owner rule 2026-12-17). The top Total Sale (topCycle) stays until EVERY active branch has done Cash Out covering its sale — some branches Cash Out (e.g. 6 of 12) and the top total does not drop; a branch that Cash Outs stays done and its sale after that Cash Out is next-day sale that does not show in the top until every branch has cashed out; only then the new day starts, the top resets and that held next-day sale shows, while old bills stay in history and reports. The date changing alone never resets the top. Branch count comes from the live branch list, so a newly added branch must also Cash Out and a closed branch does not hold the reset back. Every figure opens its detail in the dashboard — branches, bills, void, running and Cash Out sections read listManagerBills / listManagerCashSummaries. The dashboard home cards read salesSeries (Daily Sales line points for the selected period, paid bills only), orderTypes (Total Revenue donut split by Sit & Eat / Pickup / Car Pickup / Home Delivery plus any other real order type), Total Orders = period paid bills, periodOpenOrders (Running Orders opened in the selected period and still unpaid — the all-time openOrdersCount stays for the Sales Report summary) and topSelling (Top Selling list: item name, quantity sold and amount from the selected period's paid bill lines, most-sold first, top 6) — all zero/empty when nothing is sold, never sample figures, and no Best Employees or customer count anywhere (owner order 2026-12-18).",
     request: z.object({
       token: z.string().trim().min(1).max(200),
       period: dashboardPeriodSchema.default("today"),
+      // Calendar day (period "day"): the one picked Bahrain
+      // date, YYYY-MM-DD. Ignored for every other period.
+      date: dayKeySchema.optional(),
     }),
     response: z.object({
       generatedAt: z.string(),
@@ -11143,40 +11613,10 @@ export const Actions = {
       // never one branch after another (smooth fix 2026-12-17:
       // the phone sat on "Loading all branches…").
       const [billRows, movementRows, allBranches] = await Promise.all([
-        // Sirf woh column jo dashboard ko chahiye (v297):
-        // saaray column uthane se har 5 second wala taaza
-        // hisaab sust tha jab bill hazaron ho gaye.
-        db
-          .select({
-            id: schema.bills.id,
-            branchCode: schema.bills.branchCode,
-            billNo: schema.bills.billNo,
-            orderType: schema.bills.orderType,
-            payment: schema.bills.payment,
-            paymentSplits: schema.bills.paymentSplits,
-            subtotalFils: schema.bills.subtotalFils,
-            discountPct: schema.bills.discountPct,
-            discountFils: schema.bills.discountFils,
-            totalFils: schema.bills.totalFils,
-            paidFils: schema.bills.paidFils,
-            changeFils: schema.bills.changeFils,
-            note: schema.bills.note,
-            voidReason: schema.bills.voidReason,
-            clientRef: schema.bills.clientRef,
-            vatFils: schema.bills.vatFils,
-            status: schema.bills.status,
-            voidReason: schema.bills.voidReason,
-            createdAt: schema.bills.createdAt,
-            closedAt: schema.bills.closedAt,
-          })
-          .from(schema.bills)
-          .orderBy(desc(schema.bills.id)) as Promise<BillRow[]>,
+        db.select().from(schema.bills).orderBy(desc(schema.bills.id)),
         db
           .select()
           .from(schema.cashMovements)
-          .where(
-            sql`${schema.cashMovements.createdAt} >= ${bahrainDayStart(0).getTime()}`,
-          )
           .orderBy(desc(schema.cashMovements.id)),
         loadBranches(ctx),
       ]);
@@ -11185,7 +11625,7 @@ export const Actions = {
       const todayRows = billRows.filter(
         (r) => bahrainDayKey(effectiveAt(r)) === todayKey,
       );
-      const { fromDay, toDay } = periodRange(args.period);
+      const { fromDay, toDay } = dashboardRange(args.period, args.date);
       const periodRows = billRows.filter((r) => {
         const key = bahrainDayKey(effectiveAt(r));
         return key >= fromDay && key <= toDay;
@@ -11198,60 +11638,6 @@ export const Actions = {
       const presenceByCode = new Map(
         presenceRows.map((r) => [r.branchCode, r]),
       );
-      // Har branch ki shift haalat ek saath (v297): pehle
-      // har branch ke liye alag alag sawal jaate thay
-      // (12 branch x 5 sawal), muft server par yehi sab se
-      // bari susti thi. Ab 2 sawal kul, sale upar walay
-      // billon se hi gin li jati hai.
-      const [lastInAgg, lastOutAgg] = await Promise.all([
-        db
-          .select({
-            branchCode: schema.cashMovements.branchCode,
-            at: sql<number>`max(${schema.cashMovements.createdAt})`,
-          })
-          .from(schema.cashMovements)
-          .where(eq(schema.cashMovements.kind, "in"))
-          .groupBy(schema.cashMovements.branchCode),
-        db
-          .select({
-            branchCode: schema.cashSummaries.branchCode,
-            at: sql<number>`max(${schema.cashSummaries.createdAt})`,
-          })
-          .from(schema.cashSummaries)
-          .groupBy(schema.cashSummaries.branchCode),
-      ]);
-      const lastInBy = new Map(
-        lastInAgg.map((r) => [r.branchCode, Number(r.at)]),
-      );
-      const lastOutBy = new Map(
-        lastOutAgg.map((r) => [r.branchCode, Number(r.at)]),
-      );
-      const shiftOf = (code: string) => {
-        const lastInMs = lastInBy.get(code) ?? 0;
-        const lastOutMs = lastOutBy.get(code) ?? 0;
-        const unlocked = lastInMs > 0 && lastInMs > lastOutMs;
-        let shiftSalesFils = 0;
-        let shiftBills = 0;
-        if (unlocked) {
-          for (const r of billRows) {
-            if (r.branchCode !== code || r.status !== "paid") continue;
-            if ((r.closedAt ?? r.createdAt).getTime() > lastOutMs) {
-              shiftSalesFils += r.totalFils;
-              shiftBills += 1;
-            }
-          }
-        }
-        return {
-          unlocked,
-          shiftPending: unlocked,
-          shiftSalesFils,
-          shiftBills,
-          lastCashInAt: lastInMs ? new Date(lastInMs).toISOString() : null,
-          lastCashOutAt: lastOutMs
-            ? new Date(lastOutMs).toISOString()
-            : null,
-        };
-      };
       const branches = await Promise.all(
         allBranches.map(async (branch) => {
         const mine = todayRows.filter((r) => r.branchCode === branch.code);
@@ -11264,7 +11650,7 @@ export const Actions = {
         const myMovements = todayMovements.filter(
           (m) => m.branchCode === branch.code,
         );
-        const shift = shiftOf(branch.code);
+        const shift = await loadShiftStatus(ctx, branch);
         const periodPaid = periodRows.filter(
           (r) => r.branchCode === branch.code && r.status === "paid",
         );
@@ -11334,7 +11720,7 @@ export const Actions = {
       // Empty buckets stay 0, so a zero period is a flat line.
       const salesSeries: { label: string; salesFils: number; bills: number }[] =
         [];
-      if (args.period === "today") {
+      if (args.period === "today" || args.period === "day") {
         const bucketLabels = [
           "12 AM", "3 AM", "6 AM", "9 AM",
           "12 PM", "3 PM", "6 PM", "9 PM",
@@ -11432,40 +11818,48 @@ export const Actions = {
       // Dashboard home Top Selling: the selected period's paid
       // bill lines only (void / cancelled / running never
       // count), most-sold first, top 6 for the photo-like list.
-      // Top Selling hisaab database ke andar (v297): pehle
-      // period ki saari bill lines server par aati theen.
-      const topFromMs = dayStartMs(fromDay);
-      const topToMs = dayStartMs(toDay) + 24 * 60 * 60 * 1000;
-      const topRows = await db
-        .select({
-          name: schema.billLines.name,
-          qty: sql<number>`coalesce(sum(${schema.billLines.qty}), 0)`,
-          salesFils: sql<number>`coalesce(sum(${schema.billLines.priceFils} * ${schema.billLines.qty}), 0)`,
-          bills: sql<number>`count(distinct ${schema.billLines.billId})`,
-        })
-        .from(schema.billLines)
-        .innerJoin(schema.bills, eq(schema.billLines.billId, schema.bills.id))
-        .where(
-          and(
-            eq(schema.bills.status, "paid"),
-            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${topFromMs}`,
-            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) < ${topToMs}`,
-          ),
+      const periodLines = paidPeriod.length
+        ? await db
+            .select()
+            .from(schema.billLines)
+            .where(
+              inArray(
+                schema.billLines.billId,
+                paidPeriod.map((r) => r.id),
+              ),
+            )
+        : [];
+      const topMap = new Map<
+        string,
+        { name: string; qty: number; salesFils: number; billIds: Set<number> }
+      >();
+      for (const line of periodLines) {
+        const name = line.name.trim() || "Item";
+        const row = topMap.get(name) ?? {
+          name,
+          qty: 0,
+          salesFils: 0,
+          billIds: new Set<number>(),
+        };
+        row.qty += line.qty;
+        row.salesFils += line.priceFils * line.qty;
+        row.billIds.add(line.billId);
+        topMap.set(name, row);
+      }
+      const topSelling = [...topMap.values()]
+        .map((r) => ({
+          name: r.name,
+          qty: r.qty,
+          salesFils: r.salesFils,
+          bills: r.billIds.size,
+        }))
+        .sort(
+          (a, b) =>
+            b.qty - a.qty ||
+            b.salesFils - a.salesFils ||
+            a.name.localeCompare(b.name),
         )
-        .groupBy(schema.billLines.name)
-        .orderBy(
-          desc(sql`coalesce(sum(${schema.billLines.qty}), 0)`),
-          desc(
-            sql`coalesce(sum(${schema.billLines.priceFils} * ${schema.billLines.qty}), 0)`,
-          ),
-        )
-        .limit(6);
-      const topSelling = topRows.map((r) => ({
-        name: r.name.trim() || "Item",
-        qty: Number(r.qty),
-        salesFils: Number(r.salesFils),
-        bills: Number(r.bills),
-      }));
+        .slice(0, 6);
       return {
         generatedAt: new Date().toISOString(),
         dataEpoch: await loadDataEpoch(ctx),
@@ -11571,21 +11965,9 @@ export const Actions = {
       await requireManager(ctx, args.token);
       const db = ctx.db<typeof schema>();
       const branches = await loadBranches(ctx);
-      const paid = await db
-        .select({
-          branchCode: schema.bills.branchCode,
-          totalFils: schema.bills.totalFils,
-          vatFils: schema.bills.vatFils,
-          createdAt: schema.bills.createdAt,
-          closedAt: schema.bills.closedAt,
-        })
-        .from(schema.bills)
-        .where(
-          and(
-            eq(schema.bills.status, "paid"),
-            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${bahrainDayStart(190).getTime()}`,
-          ),
-        ) as BillRow[];
+      const paid = (await db.select().from(schema.bills)).filter(
+        (r) => r.status === "paid",
+      );
       const dayOf = (r: BillRow) =>
         bahrainDayKey(r.closedAt ?? r.createdAt);
       const todayKey = bahrainDayKey(new Date());
@@ -11678,6 +12060,8 @@ export const Actions = {
     request: z.object({
       ...managerAuth,
       period: dashboardPeriodSchema.default("today"),
+      // Calendar day (period "day"): the one picked Bahrain date.
+      date: dayKeySchema.optional(),
     }),
     response: z.object({
       generatedAt: z.string(),
@@ -11721,40 +12105,15 @@ export const Actions = {
     async handler(ctx, args) {
       await requireFinance(ctx, args.token);
       const db = ctx.db<typeof schema>();
-      const { fromDay, toDay } = periodRange(args.period);
+      const { fromDay, toDay } = dashboardRange(args.period, args.date);
       const branches = await loadBranches(ctx);
-      const paid = ((
-        await db
-          .select({
-            id: schema.bills.id,
-            branchCode: schema.bills.branchCode,
-            billNo: schema.bills.billNo,
-            orderType: schema.bills.orderType,
-            payment: schema.bills.payment,
-            paymentSplits: schema.bills.paymentSplits,
-            subtotalFils: schema.bills.subtotalFils,
-            discountPct: schema.bills.discountPct,
-            discountFils: schema.bills.discountFils,
-            totalFils: schema.bills.totalFils,
-            paidFils: schema.bills.paidFils,
-            changeFils: schema.bills.changeFils,
-            note: schema.bills.note,
-            voidReason: schema.bills.voidReason,
-            clientRef: schema.bills.clientRef,
-            vatFils: schema.bills.vatFils,
-            status: schema.bills.status,
-            createdAt: schema.bills.createdAt,
-            closedAt: schema.bills.closedAt,
-          })
-          .from(schema.bills)
-          .where(
-            and(
-              eq(schema.bills.status, "paid"),
-              sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${dayStartMs(fromDay)}`,
-              sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) < ${dayStartMs(toDay) + 86400000}`,
-            ),
-          )
-      ) as BillRow[]).sort(
+      const paid = (await db.select().from(schema.bills))
+        .filter((r) => {
+          if (r.status !== "paid") return false;
+          const key = bahrainDayKey(r.closedAt ?? r.createdAt);
+          return key >= fromDay && key <= toDay;
+        })
+        .sort(
           (a, b) =>
             (b.closedAt ?? b.createdAt).getTime() -
             (a.closedAt ?? a.createdAt).getTime(),
@@ -11777,7 +12136,7 @@ export const Actions = {
             .where(
               inArray(
                 schema.billLines.billId,
-                paid.slice(0, 500).map((r) => r.id),
+                paid.map((r) => r.id),
               ),
             )
         : [];
@@ -11820,7 +12179,7 @@ export const Actions = {
             nightVatFils: n.vatFils,
           };
         }),
-        bills: paid.slice(0, 500).map((r) => ({
+        bills: paid.map((r) => ({
           ...toBill(r, byBill.get(r.id) ?? []),
           branchName: branchNameOf(r.branchCode, branches),
         })),
@@ -12004,78 +12363,64 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const { fromDay, toDay } = periodRange(args.period);
       const branches = await loadBranches(ctx);
-      // Hisaab database ke andar (v297): pehle saaray bill
-      // aur period ki saari lines server par aati theen.
-      const tsFromMs = dayStartMs(fromDay);
-      const tsToMs = dayStartMs(toDay) + 24 * 60 * 60 * 1000;
-      const paid = await db
-        .select({ id: schema.bills.id, branchCode: schema.bills.branchCode })
-        .from(schema.bills)
-        .where(
-          and(
-            eq(schema.bills.status, "paid"),
-            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${tsFromMs}`,
-            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) < ${tsToMs}`,
-          ),
-        );
-      const aggRows = paid.length
+      const paid = (await db.select().from(schema.bills)).filter((r) => {
+        if (r.status !== "paid") return false;
+        const key = bahrainDayKey(r.closedAt ?? r.createdAt);
+        return key >= fromDay && key <= toDay;
+      });
+      const billBranch = new Map(paid.map((r) => [r.id, r.branchCode]));
+      const lines = paid.length
         ? await db
-            .select({
-              branchCode: schema.bills.branchCode,
-              name: schema.billLines.name,
-              qty: sql<number>`coalesce(sum(${schema.billLines.qty}), 0)`,
-              salesFils: sql<number>`coalesce(sum(${schema.billLines.priceFils} * ${schema.billLines.qty}), 0)`,
-              bills: sql<number>`count(distinct ${schema.billLines.billId})`,
-            })
+            .select()
             .from(schema.billLines)
-            .innerJoin(
-              schema.bills,
-              eq(schema.billLines.billId, schema.bills.id),
-            )
             .where(
-              and(
-                eq(schema.bills.status, "paid"),
-                sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${tsFromMs}`,
-                sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) < ${tsToMs}`,
+              inArray(
+                schema.billLines.billId,
+                paid.map((r) => r.id),
               ),
             )
-            .groupBy(schema.bills.branchCode, schema.billLines.name)
         : [];
       type Agg = {
         name: string;
         qty: number;
         salesFils: number;
-        bills: number;
+        billIds: Set<number>;
       };
-      const ranked = (map: Map<string, Agg>) =>
-        [...map.values()].sort(
-          (a, b) =>
-            b.qty - a.qty ||
-            b.salesFils - a.salesFils ||
-            a.name.localeCompare(b.name),
-        );
-      const allMap = new Map<string, Agg>();
-      const branchMaps = new Map<string, Map<string, Agg>>();
-      for (const row of aggRows) {
-        const name = row.name.trim() || "Item";
-        const all = allMap.get(name) ?? {
+      const addLine = (map: Map<string, Agg>, line: LineRow) => {
+        const name = line.name.trim() || "Item";
+        const row = map.get(name) ?? {
           name,
           qty: 0,
           salesFils: 0,
-          bills: 0,
+          billIds: new Set<number>(),
         };
-        all.qty += Number(row.qty);
-        all.salesFils += Number(row.salesFils);
-        all.bills += Number(row.bills);
-        allMap.set(name, all);
-        const map = branchMaps.get(row.branchCode) ?? new Map<string, Agg>();
-        map.set(name, {
-          name,
-          qty: Number(row.qty),
-          salesFils: Number(row.salesFils),
-          bills: Number(row.bills),
-        });
-        branchMaps.set(row.branchCode, map);
+        row.qty += line.qty;
+        row.salesFils += line.priceFils * line.qty;
+        row.billIds.add(line.billId);
+        map.set(name, row);
+      };
+      const ranked = (map: Map<string, Agg>) =>
+        [...map.values()]
+          .map((r) => ({
+            name: r.name,
+            qty: r.qty,
+            salesFils: r.salesFils,
+            bills: r.billIds.size,
+          }))
+          .sort(
+            (a, b) =>
+              b.qty - a.qty ||
+              b.salesFils - a.salesFils ||
+              a.name.localeCompare(b.name),
+          );
+      const allMap = new Map<string, Agg>();
+      const branchMaps = new Map<string, Map<string, Agg>>();
+      for (const line of lines) {
+        addLine(allMap, line);
+        const code = billBranch.get(line.billId) ?? "";
+        const map = branchMaps.get(code) ?? new Map<string, Agg>();
+        addLine(map, line);
+        branchMaps.set(code, map);
       }
       const items = ranked(allMap);
       return {
@@ -12149,26 +12494,12 @@ export const Actions = {
       const branchCode = branches.some((b) => b.code === args.branchCode)
         ? args.branchCode
         : "";
-      const paid = await db
-        .select({
-          id: schema.bills.id,
-          branchCode: schema.bills.branchCode,
-          totalFils: schema.bills.totalFils,
-          status: schema.bills.status,
-          createdAt: schema.bills.createdAt,
-          closedAt: schema.bills.closedAt,
-        })
-        .from(schema.bills)
-        .where(
-          and(
-            eq(schema.bills.status, "paid"),
-            ...(branchCode
-              ? [eq(schema.bills.branchCode, branchCode)]
-              : []),
-            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${dayStartMs(fromDay)}`,
-            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) < ${dayStartMs(toDay) + 86400000}`,
-          ),
-        ) as BillRow[];
+      const paid = (await db.select().from(schema.bills)).filter((r) => {
+        if (r.status !== "paid") return false;
+        if (branchCode && r.branchCode !== branchCode) return false;
+        const key = bahrainDayKey(r.closedAt ?? r.createdAt);
+        return key >= fromDay && key <= toDay;
+      });
       const billById = new Map(paid.map((r) => [r.id, r]));
       // A paid refund reverses its share of the bill's usage
       // (full refund = nothing counts; half refund = half).
@@ -12319,27 +12650,7 @@ export const Actions = {
             : args.period === "last30"
               ? bahrainDayKey(bahrainDayStart(29))
               : `${todayKey.slice(0, 7)}-01`;
-      const rows = await db
-        .select({
-          id: schema.bills.id,
-          branchCode: schema.bills.branchCode,
-          billNo: schema.bills.billNo,
-          orderType: schema.bills.orderType,
-          payment: schema.bills.payment,
-          paymentSplits: schema.bills.paymentSplits,
-          totalFils: schema.bills.totalFils,
-          vatFils: schema.bills.vatFils,
-          status: schema.bills.status,
-          createdAt: schema.bills.createdAt,
-          closedAt: schema.bills.closedAt,
-        })
-        .from(schema.bills)
-        .where(
-          and(
-            eq(schema.bills.status, "paid"),
-            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${dayStartMs(fromDay)}`,
-          ),
-        ) as BillRow[];
+      const rows = await db.select().from(schema.bills);
       // A bill belongs to the day it was settled (same day rule as
       // the Manager dashboard). Only paid bills carry VAT — void,
       // cancelled and running orders never count.
@@ -12542,29 +12853,7 @@ export const Actions = {
               ? bahrainDayKey(bahrainDayStart(29))
               : `${todayKey.slice(0, 7)}-01`;
       const inPeriod = (key: string) => key >= fromDay && key <= todayKey;
-      const plFromMs = dayStartMs(fromDay);
-      const plToMs = dayStartMs(todayKey) + 24 * 60 * 60 * 1000;
-      const billRows = await db
-        .select({
-          id: schema.bills.id,
-          branchCode: schema.bills.branchCode,
-          billNo: schema.bills.billNo,
-          orderType: schema.bills.orderType,
-          payment: schema.bills.payment,
-          totalFils: schema.bills.totalFils,
-          vatFils: schema.bills.vatFils,
-          status: schema.bills.status,
-          voidReason: schema.bills.voidReason,
-          createdAt: schema.bills.createdAt,
-          closedAt: schema.bills.closedAt,
-        })
-        .from(schema.bills)
-        .where(
-          and(
-            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${plFromMs}`,
-            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) < ${plToMs}`,
-          ),
-        ) as BillRow[];
+      const billRows = await db.select().from(schema.bills);
       // A bill belongs to the day it was settled / voided (same day
       // rule as the Manager dashboard and VAT section). Only paid
       // bills are sales; void bills are shown apart and never
@@ -12592,43 +12881,28 @@ export const Actions = {
       // Paid refunds count once, in the period they were marked
       // paid (paid_date). Pending / approved refunds never count
       // in profit.
-      const paidRefundRows = (
-        await db
-          .select()
-          .from(schema.refunds)
-          .where(eq(schema.refunds.status, "paid"))
-      ).filter((r) => inPeriod(r.paidDate || r.refundDate));
+      const paidRefundRows = (await db.select().from(schema.refunds)).filter(
+        (r) =>
+          r.status === "paid" && inPeriod(r.paidDate || r.refundDate),
+      );
       // Waste loss counts once, in the period of the waste date.
-      const wasteRows = await db
-        .select()
-        .from(schema.wasteLog)
-        .where(
-          and(
-            sql`${schema.wasteLog.wasteDate} >= ${fromDay}`,
-            sql`${schema.wasteLog.wasteDate} <= ${todayKey}`,
-          ),
-        );
+      const wasteRows = (await db.select().from(schema.wasteLog)).filter((w) =>
+        inPeriod(w.wasteDate),
+      );
       // Short / over cash at Cash Out (owner rule 2026-12-17,
       // Loss hisaab): counted drawer cash against expected cash.
       // Short is money missing — a real loss, counted in Total
       // Loss in the period of the Cash Out. Over is extra cash
       // found — it comes off Total Loss.
-      const cashOutRows = await db
-        .select()
-        .from(schema.cashSummaries)
-        .where(
-          and(
-            sql`${schema.cashSummaries.createdAt} >= ${plFromMs}`,
-            sql`${schema.cashSummaries.createdAt} < ${plToMs}`,
-          ),
-        );
+      const cashOutRows = (await db.select().from(schema.cashSummaries)).filter(
+        (r) => inPeriod(bahrainDayKey(r.createdAt)),
+      );
       // Refunds still to pay (pending / approved, any date until
       // paid): shown in Loss with full detail — they join Total
       // Loss only when marked paid, in that period, never twice.
-      const pendingRefundRows = await db
-        .select()
-        .from(schema.refunds)
-        .where(ne(schema.refunds.status, "paid"));
+      const pendingRefundRows = (await db.select().from(schema.refunds)).filter(
+        (r) => r.status !== "paid",
+      );
       const branchList = await loadBranches(ctx);
       const branchNameOf = (code: string) =>
         branchList.find((b) => b.code === code)?.name ?? code;
@@ -12737,13 +13011,7 @@ export const Actions = {
         branches,
         details: await (async () => {
           // Items text for void / cancelled bills, 1 by 1.
-          const detailIds = [...voided, ...cancelled].map((r) => r.id);
-          const lineRows = detailIds.length
-            ? await db
-                .select()
-                .from(schema.billLines)
-                .where(inArray(schema.billLines.billId, detailIds))
-            : [];
+          const lineRows = await db.select().from(schema.billLines);
           const itemsOf = (billId: number) =>
             lineRows
               .filter((l) => l.billId === billId)
@@ -15515,12 +15783,9 @@ const resultV283 = { request: purchaseRequestOut(row) };
           .from(schema.managerExpenses)
           .orderBy(desc(schema.managerExpenses.id))
       ).filter((e) => inPeriod(e.expenseDate));
-      const cashOutEntries = (
-        await db
-          .select()
-          .from(schema.cashMovements)
-          .where(eq(schema.cashMovements.kind, "out"))
-      ).filter((m) => inPeriod(bahrainDayKey(m.createdAt)));
+      const cashOutEntries = (await db.select().from(schema.cashMovements)).filter(
+        (m) => m.kind === "out" && inPeriod(bahrainDayKey(m.createdAt)),
+      );
       const branches = (await loadBranches(ctx)).map((branch) => {
         const mine = expenseRows.filter((e) => e.branchCode === branch.code);
         const managerExpenseFils = mine.reduce((s, e) => s + e.amountFils, 0);
@@ -15612,17 +15877,11 @@ const resultV283 = { request: purchaseRequestOut(row) };
       };
       if (!billNo) return empty;
       const db = ctx.db<typeof schema>();
-      const rows = await db
-        .select()
-        .from(schema.bills)
-        .where(
-          and(
-            eq(schema.bills.billNo, billNo),
-            ...(codeMatch
-              ? [eq(schema.bills.branchCode, codeMatch[1] ?? "")]
-              : []),
-          ),
-        );
+      const rows = (await db.select().from(schema.bills)).filter(
+        (r) =>
+          r.billNo === billNo &&
+          (!codeMatch || r.branchCode === codeMatch[1]),
+      );
       // A paid bill is the refundable one; otherwise show what was
       // found so the manager sees why it cannot be refunded.
       const bill =
@@ -15942,27 +16201,7 @@ const resultV283 = { ok: true, id: inserted[0]?.id ?? 0 };
             : args.period === "last30"
               ? bahrainDayKey(bahrainDayStart(29))
               : `${todayKey.slice(0, 7)}-01`;
-      const rows = await db
-        .select({
-          id: schema.bills.id,
-          branchCode: schema.bills.branchCode,
-          billNo: schema.bills.billNo,
-          orderType: schema.bills.orderType,
-          payment: schema.bills.payment,
-          paymentSplits: schema.bills.paymentSplits,
-          totalFils: schema.bills.totalFils,
-          vatFils: schema.bills.vatFils,
-          status: schema.bills.status,
-          createdAt: schema.bills.createdAt,
-          closedAt: schema.bills.closedAt,
-        })
-        .from(schema.bills)
-        .where(
-          and(
-            eq(schema.bills.status, "paid"),
-            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${dayStartMs(fromDay)}`,
-          ),
-        ) as BillRow[];
+      const rows = await db.select().from(schema.bills);
       // Only paid bills are payment received; a bill belongs to
       // the day it was settled (same day rule as VAT / Profit).
       // Void bills never count.
@@ -16058,8 +16297,10 @@ const resultV283 = { ok: true, id: inserted[0]?.id ?? 0 };
         .enum(["all", "paid", "void", "open", "cancelled"])
         .default("all"),
       scope: z
-        .enum(["today", "last7", "last30", "month", "yearly", "all"])
+        .enum(["today", "last7", "last30", "month", "yearly", "day", "all"])
         .default("last30"),
+      // Calendar day (scope "day"): the one picked Bahrain date.
+      date: dayKeySchema.optional(),
       search: z.string().trim().max(60).default(""),
       limit: z.number().int().positive().max(300).default(150),
     }),
@@ -16071,46 +16312,38 @@ const resultV283 = { ok: true, id: inserted[0]?.id ?? 0 };
     async handler(ctx, args) {
       await requireFinance(ctx, args.token);
       const db = ctx.db<typeof schema>();
+      const effectiveAt = (r: BillRow) => r.closedAt ?? r.createdAt;
       const needle = args.search.trim().toLowerCase();
-      // Chhaant database ke andar (v297): pehle saaray bill
-      // aur saari lines uth kar phir 150 chune jaate thay.
-      const conds: any[] = [];
-      if (args.branchCode)
-        conds.push(eq(schema.bills.branchCode, args.branchCode));
-      if (args.status !== "all")
-        conds.push(eq(schema.bills.status, args.status));
-      if (args.scope !== "all") {
-        const { fromDay, toDay } = periodRange(args.scope);
-        const fromMs = dayStartMs(fromDay);
-        const toMs = dayStartMs(toDay) + 24 * 60 * 60 * 1000;
-        conds.push(
-          sql`(${schema.bills.status} = 'open' or (coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${fromMs} and coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) < ${toMs}))`,
-        );
-      }
-      if (needle) {
-        const like = `%${needle}%`;
-        conds.push(
-          sql`(cast(${schema.bills.billNo} as text) like ${like} or lower(${schema.bills.orderType}) like ${like} or lower(${schema.bills.payment}) like ${like} or lower('ld-' || ${schema.bills.branchCode} || '-' || cast(${schema.bills.billNo} as text)) like ${like})`,
-        );
-      }
-      const picked = await db
-        .select()
-        .from(schema.bills)
-        .where(conds.length ? and(...conds) : undefined)
-        .orderBy(desc(schema.bills.id))
-        .limit(args.limit);
+      const rows = (
+        await db
+          .select()
+          .from(schema.bills)
+          .orderBy(desc(schema.bills.id))
+      ).filter((r) => {
+        if (args.branchCode && r.branchCode !== args.branchCode)
+          return false;
+        if (args.status !== "all" && r.status !== args.status) return false;
+        // Running orders stay visible in every date filter even if
+        // punched earlier — they are still open right now.
+        if (args.scope !== "all" && r.status !== "open") {
+          const { fromDay, toDay } =
+            args.scope === "day"
+              ? dashboardRange("day", args.date)
+              : periodRange(args.scope);
+          const key = bahrainDayKey(effectiveAt(r));
+          if (key < fromDay || key > toDay) return false;
+        }
+        if (needle) {
+          const invoice = `ld-${r.branchCode.toLowerCase()}-${r.billNo}`;
+          const hay =
+            `${r.billNo} ${invoice} ${r.orderType} ${r.payment}`.toLowerCase();
+          if (!hay.includes(needle)) return false;
+        }
+        return true;
+      });
+      const picked = rows.slice(0, args.limit);
       const allBranches = await loadBranches(ctx);
-      const lines = picked.length
-        ? await db
-            .select()
-            .from(schema.billLines)
-            .where(
-              inArray(
-                schema.billLines.billId,
-                picked.map((r) => r.id),
-              ),
-            )
-        : [];
+      const lines = await db.select().from(schema.billLines);
       const byBill = new Map<number, LineRow[]>();
       for (const line of lines) {
         const list = byBill.get(line.billId) ?? [];
@@ -16385,27 +16618,7 @@ const resultV283 = { ok: true, id: inserted[0]?.id ?? 0 };
       const db = ctx.db<typeof schema>();
       const { fromDay, toDay } = periodRange(args.period);
       const branches = await loadBranches(ctx);
-      const rows = await db
-        .select({
-          id: schema.bills.id,
-          branchCode: schema.bills.branchCode,
-          billNo: schema.bills.billNo,
-          orderType: schema.bills.orderType,
-          payment: schema.bills.payment,
-          paymentSplits: schema.bills.paymentSplits,
-          totalFils: schema.bills.totalFils,
-          vatFils: schema.bills.vatFils,
-          status: schema.bills.status,
-          createdAt: schema.bills.createdAt,
-          closedAt: schema.bills.closedAt,
-        })
-        .from(schema.bills)
-        .where(
-          and(
-            eq(schema.bills.status, "paid"),
-            sql`coalesce(${schema.bills.closedAt}, ${schema.bills.createdAt}) >= ${dayStartMs(fromDay)}`,
-          ),
-        ) as BillRow[];
+      const rows = await db.select().from(schema.bills);
       // Only paid bills are cash received; a bill belongs to the
       // day it was settled (same day rule as Payments). Void,
       // cancelled and running orders never count.
@@ -16456,6 +16669,142 @@ const resultV283 = { ok: true, id: inserted[0]?.id ?? 0 };
         return { date, totalFils: dayTotal, branches: branchRows };
       });
       return { period: args.period, fromDay, toDay, totalFils, days };
+    },
+  }),
+
+  getManagerDayRecords: defineAction({
+    description:
+      "Owner/Manager only, for the calendar in Offline & Backup (owner order 2026-12-23): pick any past date (Bahrain day) and get that one day's full records — every bill with its item lines (paid, void, running, cancelled), every Cash In entry with worker and note/coin count, and every Cash Out summary bill — so that day's sales, bills, Cash In and Cash Out can be printed or downloaded separate and all together, PDF and photo. A future date is refused. Read only; nothing is changed or deleted.",
+    request: z.object({
+      token: z.string().trim().max(200).default(""),
+      // Bahrain calendar day, YYYY-MM-DD.
+      date: z
+        .string()
+        .trim()
+        .regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date from the calendar."),
+    }),
+    response: z.object({
+      date: z.string(),
+      bills: z.array(
+        z.object({ ...billSchema.shape, branchName: z.string() }),
+      ),
+      cashInEntries: z.array(
+        z.object({
+          id: z.number(),
+          branchCode: z.string(),
+          branchName: z.string(),
+          createdAt: z.string(),
+          amountFils: z.number(),
+          workerName: z.string(),
+          denominations: z.array(denominationSchema),
+        }),
+      ),
+      cashOutSummaries: z.array(managerCashSummarySchema),
+    }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      const [y = 1970, m = 1, d = 1] = args.date.split("-").map(Number);
+      const check = new Date(Date.UTC(y, m - 1, d));
+      if (
+        check.getUTCFullYear() !== y ||
+        check.getUTCMonth() !== m - 1 ||
+        check.getUTCDate() !== d
+      ) {
+        throw new Error("That date is not a real calendar date.");
+      }
+      if (args.date > bahrainDayKey(new Date())) {
+        throw new Error("That date has not come yet. Choose today or a past date.");
+      }
+      const db = ctx.db<typeof schema>();
+      const branches = await loadBranches(ctx);
+      // Bills belong to the Bahrain day they were settled
+      // (closed), running orders to the day they were punched —
+      // the same day rule as the Manager Bills list.
+      const billRows = (
+        await db.select().from(schema.bills).orderBy(asc(schema.bills.id))
+      ).filter(
+        (r) => bahrainDayKey(r.closedAt ?? r.createdAt) === args.date,
+      );
+      const lineRows =
+        billRows.length > 0
+          ? await db
+              .select()
+              .from(schema.billLines)
+              .where(
+                inArray(
+                  schema.billLines.billId,
+                  billRows.map((r) => r.id),
+                ),
+              )
+          : [];
+      const byBill = new Map<number, LineRow[]>();
+      for (const line of lineRows) {
+        const list = byBill.get(line.billId) ?? [];
+        list.push(line);
+        byBill.set(line.billId, list);
+      }
+      const workerOf = (reason: string): string => {
+        const match = reason.match(/^Cash In\s*—\s*([^·]+)/);
+        return match?.[1]?.trim() ?? "";
+      };
+      const denomsOf = (raw: string): Denomination[] => {
+        try {
+          const parsed = z
+            .array(denominationSchema)
+            .safeParse(JSON.parse(raw || "[]") as unknown);
+          return parsed.success ? parsed.data : [];
+        } catch {
+          return [];
+        }
+      };
+      const cashInEntries = (
+        await db
+          .select()
+          .from(schema.cashMovements)
+          .where(eq(schema.cashMovements.kind, "in"))
+          .orderBy(asc(schema.cashMovements.id))
+      )
+        .filter((r) => bahrainDayKey(r.createdAt) === args.date)
+        .map((r) => ({
+          id: r.id,
+          branchCode: r.branchCode,
+          branchName: branchNameOf(r.branchCode, branches),
+          createdAt: r.createdAt.toISOString(),
+          amountFils: r.amountFils,
+          workerName: workerOf(r.reason),
+          denominations: denomsOf(r.denominations),
+        }));
+      const cashOutSummaries: z.infer<typeof managerCashSummarySchema>[] =
+        [];
+      const summaryRows = await db
+        .select()
+        .from(schema.cashSummaries)
+        .orderBy(asc(schema.cashSummaries.id));
+      for (const row of summaryRows) {
+        if (bahrainDayKey(row.createdAt) !== args.date) continue;
+        try {
+          const parsed = cashSummarySchema.safeParse(
+            JSON.parse(row.snapshot) as unknown,
+          );
+          if (parsed.success)
+            cashOutSummaries.push({
+              ...withDemoSummaryPhone(parsed.data),
+              managerReason: row.managerReason,
+              reasonOption: row.reasonOption || parsed.data.reasonOption,
+            });
+        } catch {
+          /* a snapshot that no longer parses is skipped, never guessed */
+        }
+      }
+      return {
+        date: args.date,
+        bills: billRows.map((r) => ({
+          ...toBill(r, byBill.get(r.id) ?? []),
+          branchName: branchNameOf(r.branchCode, branches),
+        })),
+        cashInEntries,
+        cashOutSummaries,
+      };
     },
   }),
 
@@ -18650,7 +18999,7 @@ const resultV283 = { id: itemId, categoryId };
 
   saveCashOut: defineAction({
     description:
-      "Cash Out: the worker counts the drawer note by note (BD 20 down to 25 fils); this saves the count against the expected cash and returns the one full cash summary bill with the sales split, difference, void bills and cancelled orders. If the counted cash is SHORT or OVER, the manager code is required first, the same as Void Bill: the branch sheet shows the amount big and clear with the required Reason / Incident Report box and ABC keyboard below, the worker writes the reason there and sends the request to the Owner/Manager section, then the Waiting for manager sheet shows with Back and Done on (only masked dots show while the manager types, and Logout is direct, no password), but while the approval is pending punching, Pickup, Cash In and every other work option stay dim and disabled — only Cash Out (reopens the waiting sheet) and Logout stay bright — until the manager enters the correct Cash Out code there (the Reason / Incident Report is written by the worker at the branch before sending and shown to the manager read-only), then the branch presses Finish Cash Out and it saves with that approved request (approvalId) tied to the exact counted / expected / difference figures and the summary bill comes up — Cash Out never saves by itself, only on a press, or the manager refuses and the count screen returns for a recount. Reload / re-login to the same branch while pending returns to the same locked state. Without approval and the written reason, a short/over Cash Out is not saved. The summary bill itself writes the SHORT by BD X.XXX / OVER by BD X.XXX line and, under it, the branch worker's Reason / Incident Report — on the branch receipt, its print and download, and the Manager Cash Out bill alike; an exact Cash Out bill carries neither line. The manager password can also be given directly (managerPassword) instead of an approval, with the branch worker's Reason / Incident Report in reason — both are required that way too. An exact Cash Out (difference 0) needs no manager code and no approval screen. Cash Out closes the shift — punching and all options lock again until the next Cash In. Top dashboard Total Sale: this Cash Out alone does not remove the top total — it stays until every active branch has cashed out (branch count from the live branch list); this branch stays done and any sale it punches after this Cash Out is next-day sale held out of the top until every branch has cashed out; when this is the last branch, the new day starts, the top resets and the held next-day sale shows (topSaleReset true), with old bills kept in history/reports.",
+      "Cash Out: the worker counts the drawer note by note (BD 20 down to 25 fils); this saves the count against the expected cash and returns the one full cash summary bill with the sales split, difference, void bills and cancelled orders. If the counted cash is SHORT or OVER, the manager code is required first, the same as Void Bill: the branch sheet shows the amount big and clear with the required Reason / Incident Report box and ABC keyboard below, the worker writes the reason there and sends the request to the Owner/Manager section, then the Waiting for manager sheet shows with Back and Done on (only masked dots show while the manager types, and Logout is direct, no password), but while the approval is pending punching, Pickup, Cash In and every other work option stay dim and disabled — only Cash Out (reopens the waiting sheet) and Logout stay bright — until the manager enters the correct Cash Out code there (the Reason / Incident Report is written by the worker at the branch before sending and shown to the manager read-only), then the branch presses Finish Cash Out and it saves with that approved request (approvalId) tied to the exact counted / expected / difference figures and the summary bill comes up — Cash Out never saves by itself, only on a press, or the manager refuses and the count screen returns for a recount. Reload / re-login to the same branch while pending returns to the same locked state. Without approval and the written reason, a short/over Cash Out is not saved. The summary bill itself writes the SHORT by BD X.XXX / OVER by BD X.XXX line and, under it, the branch worker's Reason / Incident Report — on the branch receipt, its print and download, and the Manager Cash Out bill alike; an exact Cash Out bill carries neither line. The manager password can also be given directly (managerPassword) instead of an approval, with the branch worker's Reason / Incident Report in reason — both are required that way too. An exact Cash Out (difference 0) needs no manager code and no approval screen; saving Cash Out closes any older waiting / manager-approved short/over request for that branch from before this Cash Out, and that earlier short/over count keeps its notification in the Manager and Accounts bell (it never disappears and never stays waiting forever). Cash Out closes the shift — punching and all options lock again until the next Cash In. Top dashboard Total Sale: this Cash Out alone does not remove the top total — it stays until every active branch has cashed out (branch count from the live branch list); this branch stays done and any sale it punches after this Cash Out is next-day sale held out of the top until every branch has cashed out; when this is the last branch, the new day starts, the top resets and the held next-day sale shows (topSaleReset true), with old bills kept in history/reports.",
     request: z.object({
       ...branchAuth,
       workerName: z.string().trim().max(60).default(""),
@@ -18716,19 +19065,7 @@ const resultV283 = { id: itemId, categoryId };
             JSON.parse(existing[0].snapshot || "{}") as unknown,
           );
           if (parsed.success) {
-            const allBillRows = await db
-              .select({
-                id: schema.bills.id,
-                branchCode: schema.bills.branchCode,
-                payment: schema.bills.payment,
-                paymentSplits: schema.bills.paymentSplits,
-                totalFils: schema.bills.totalFils,
-                vatFils: schema.bills.vatFils,
-                status: schema.bills.status,
-                createdAt: schema.bills.createdAt,
-                closedAt: schema.bills.closedAt,
-              })
-              .from(schema.bills) as BillRow[];
+            const allBillRows = await db.select().from(schema.bills);
             const top = await loadTopSaleCycle(
               ctx,
               await loadBranches(ctx),
@@ -18779,19 +19116,7 @@ const resultV283 = { id: itemId, categoryId };
               JSON.parse(dup.snapshot || "{}") as unknown,
             );
             if (parsed.success) {
-              const allBillRows = await db
-              .select({
-                id: schema.bills.id,
-                branchCode: schema.bills.branchCode,
-                payment: schema.bills.payment,
-                paymentSplits: schema.bills.paymentSplits,
-                totalFils: schema.bills.totalFils,
-                vatFils: schema.bills.vatFils,
-                status: schema.bills.status,
-                createdAt: schema.bills.createdAt,
-                closedAt: schema.bills.closedAt,
-              })
-              .from(schema.bills) as BillRow[];
+              const allBillRows = await db.select().from(schema.bills);
               const top = await loadTopSaleCycle(
                 ctx,
                 await loadBranches(ctx),
@@ -19037,6 +19362,32 @@ const resultV283 = { id: itemId, categoryId };
         .update(schema.cashSummaries)
         .set({ snapshot: JSON.stringify(saved) })
         .where(eq(schema.cashSummaries.id, row.id));
+      // Cash Out save ho gaya to is branch ki purani intezaar
+      // wali / manager-approved short/over darkhwast band ho
+      // jati hai (owner shikayat 2026-12-23): pehle dobara
+      // gin kar exact Cash Out save karne par bhi woh
+      // darkhwast hamesha "waiting" rehti thi, aur mana
+      // karne par khabar hi gayab ho jati thi. Ab band hui
+      // ginti ki khabar ghanti mein rehti hai (upar
+      // buildNotifications), aur jis darkhwast se ye Cash
+      // Out save hua woh neeche done hoti hai. Offline
+      // review wali nayi darkhwast is ke baad banti hai,
+      // is liye woh is bandish mein nahi aati.
+      await db
+        .update(schema.voidApprovals)
+        .set({ status: "cancelled", dotCount: 0, updatedAt: new Date() })
+        .where(
+          and(
+            eq(schema.voidApprovals.branchCode, branch.code),
+            eq(schema.voidApprovals.kind, "cashout"),
+            inArray(schema.voidApprovals.status, ["pending", "approved"]),
+            ne(schema.voidApprovals.id, args.approvalId),
+            // Sirf is Cash Out se pehle bani darkhwast band
+            // hoti hai — purani offline ginti sync ho kar
+            // nayi shift ki darkhwast band nahi karti.
+            lte(schema.voidApprovals.createdAt, summaryAt),
+          ),
+        );
       if (offlineReview) {
         // Manager review record: offline short/over Cash Out
         // sync hote hi manager ke approval list mein bhi aa
@@ -19084,19 +19435,7 @@ const resultV283 = { id: itemId, categoryId };
       // Top Total Sale cycle: if this was the last active branch
       // to Cash Out, the top total resets now (next day starts);
       // otherwise it stays exactly as it was.
-      const allBillRows = await db
-              .select({
-                id: schema.bills.id,
-                branchCode: schema.bills.branchCode,
-                payment: schema.bills.payment,
-                paymentSplits: schema.bills.paymentSplits,
-                totalFils: schema.bills.totalFils,
-                vatFils: schema.bills.vatFils,
-                status: schema.bills.status,
-                createdAt: schema.bills.createdAt,
-                closedAt: schema.bills.closedAt,
-              })
-              .from(schema.bills) as BillRow[];
+      const allBillRows = await db.select().from(schema.bills);
       const top = await loadTopSaleCycle(
         ctx,
         await loadBranches(ctx),
@@ -19486,6 +19825,181 @@ const resultV283 = { methods: await savePaymentMethods(ctx, methods) };
         counts,
         totalRecords,
         dailyBackups: await listDailyBackups(ctx),
+      };
+    },
+  }),
+
+  getManagerStorage: defineAction({
+    description:
+      "Owner/Manager only: the Storage option — total storage (the GB the manager wrote for the database/server plan, 0 until written), used storage counted from the real records on the server right now, free storage, used/free percent and a health status (healthy, warning at 75% full, critical at 90%, full, over the written total, or total not set). The same count breaks down by record group and by branch — every branch with its records, size, share and bill/cash/inventory/staff counts, plus Shared / System (menu, store stock, backups and settings that belong to no one branch) shown separate so nothing counts twice. Each group also says how many of its records can be selected and deleted from Storage and how much size that frees; Menu and Settings & System (logins, passwords, settings) are protected and can never be deleted from Storage, and the saved backups are listed one by one so a single backup can be selected too. Branch, Accounts and Store Keeper never receive it.",
+    request: z.object({ token: z.string().max(200) }),
+    response: storageResponse,
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      return measureStorage(ctx);
+    },
+  }),
+
+  setManagerStorageTotal: defineAction({
+    description:
+      "Owner/Manager only: writes the total storage in GB (the size of the database/server plan that was bought) so the Storage option can show Total, Used and Free. Writing 0 clears the total again. It changes no bill or record.",
+    request: z.object({
+      token: z.string().max(200),
+      totalGb: z.number().min(0).max(100000),
+    }),
+    response: z.object({ totalBytes: z.number() }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      const totalBytes =
+        args.totalGb > 0 ? Math.round(args.totalGb * 1000 * 1000 * 1000) : 0;
+      await saveSetting(
+        ctx,
+        "storageTotalBytes",
+        totalBytes > 0 ? String(totalBytes) : "",
+      );
+      ctx.invalidateQueries();
+      return { totalBytes };
+    },
+  }),
+
+  deleteManagerStorageData: defineAction({
+    description:
+      "Owner/Manager only: deletes exactly what was ticked in Storage — whole record categories (Bills & Orders, Cash In / Cash Out, Inventory & Stock records, Staff attendance/check-in records, Expenses/Waste/Refunds, or all saved Backups) and/or single saved backups picked one by one. Menu, logins, passwords, settings and system records are protected and can never be deleted here; staff names, the supplier list, the inventory item list and the Store Stock list also stay safe — only their records delete. The screen first shows a clear confirmation listing exactly what will delete, with a Backup First option that saves a full backup file on the device before deleting (cancelling the save deletes nothing). The server counts the ticked records again before deleting and refuses, deleting nothing, if the count changed since the confirmation was shown. Branch, Accounts and Store Keeper can never call it.",
+    request: z.object({
+      token: z.string().max(200),
+      categories: z.array(storageDeleteCategorySchema).max(6),
+      backupIds: z.array(z.number().int().positive()).max(1000),
+      // Confirmation par jo ginti dikhi thi, wohi yahan
+      // aati hai — server dobara gin kar milata hai.
+      expectedRecords: z.number().int().min(0),
+      expectedBytes: z.number().int().min(0),
+      backupFirst: z.boolean(),
+    }),
+    response: z.object({
+      deletedRecords: z.number(),
+      freedBytes: z.number(),
+      deleted: z.array(
+        z.object({
+          key: z.string(),
+          label: z.string(),
+          records: z.number(),
+          bytes: z.number(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      await requireManager(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const encoder = new TextEncoder();
+      const categories = [...new Set(args.categories)];
+      // Poora Backups tick ho to alag-alag backup wali
+      // tick usi mein aa jati hai, do baar nahi ginti.
+      const backupIds = categories.includes("backups")
+        ? []
+        : [...new Set(args.backupIds)];
+      if (categories.length === 0 && backupIds.length === 0)
+        throw new Error("Select something to delete first.");
+      const changed = () =>
+        new Error(
+          "Storage changed since this count was shown, so nothing was deleted. Press Refresh, check the ticked items again, then delete.",
+        );
+      // Pehle poora plan gin lo — kya-kya, kitne record,
+      // kitni jagah. Confirmation wali ginti se na mile
+      // to kuch bhi delete nahi hota.
+      const plan: {
+        key: string;
+        label: string;
+        records: number;
+        bytes: number;
+        tables: unknown[];
+        backupIds: number[];
+      }[] = [];
+      for (const key of categories) {
+        const group = STORAGE_GROUPS.find((g) => g.key === key);
+        if (!group) throw changed();
+        const tables = group.tables
+          .filter((entry) => entry.deletable)
+          .map((entry) => entry.table);
+        let records = 0;
+        let bytes = 0;
+        for (const table of tables) {
+          const rows = await db
+            .select()
+            .from(table as typeof schema.bills);
+          records += rows.length;
+          for (const row of rows)
+            bytes += encoder.encode(JSON.stringify(row)).length;
+        }
+        plan.push({
+          key,
+          label: group.label,
+          records,
+          bytes,
+          tables,
+          backupIds: [],
+        });
+      }
+      if (backupIds.length > 0) {
+        const rows = await db
+          .select()
+          .from(schema.dailyBackups)
+          .where(inArray(schema.dailyBackups.id, backupIds));
+        if (rows.length !== backupIds.length) throw changed();
+        let bytes = 0;
+        for (const row of rows)
+          bytes += encoder.encode(JSON.stringify(row)).length;
+        plan.push({
+          key: "backupItems",
+          label: "Selected Backups",
+          records: rows.length,
+          bytes,
+          tables: [],
+          backupIds,
+        });
+      }
+      const totalRecords = plan.reduce((sum, item) => sum + item.records, 0);
+      const totalBytes = plan.reduce((sum, item) => sum + item.bytes, 0);
+      if (
+        totalRecords !== args.expectedRecords ||
+        totalBytes !== args.expectedBytes
+      )
+        throw changed();
+      if (totalRecords === 0)
+        throw new Error(
+          "There is nothing to delete in the ticked items. Refresh and tick something with records.",
+        );
+      // Ginti pakki mil gayi — ab sirf tick wala hissa
+      // delete hota hai. Protected table is plan mein hai
+      // hi nahi, is liye menu/login/settings hil hi nahi
+      // sakte.
+      for (const item of plan) {
+        for (const table of [...item.tables].reverse())
+          await db.delete(table as typeof schema.bills);
+        if (item.backupIds.length > 0)
+          await db
+            .delete(schema.dailyBackups)
+            .where(inArray(schema.dailyBackups.id, item.backupIds));
+      }
+      await logSecurityEvent(ctx, {
+        kind: "storage_deleted",
+        role: "manager",
+        title: "Storage data deleted",
+        detail: `${plan
+          .map((item) => `${item.label}: ${item.records} records`)
+          .join("; ")}. Total ${totalRecords} records, ${totalBytes} bytes freed. Backup first: ${
+          args.backupFirst ? "yes" : "no"
+        }.`,
+      });
+      ctx.invalidateQueries();
+      return {
+        deletedRecords: totalRecords,
+        freedBytes: totalBytes,
+        deleted: plan.map((item) => ({
+          key: item.key,
+          label: item.label,
+          records: item.records,
+          bytes: item.bytes,
+        })),
       };
     },
   }),
