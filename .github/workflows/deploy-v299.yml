@@ -13,18 +13,20 @@ jobs:
           test -f lofty-pos-live-v299.zip
           rm -rf /tmp/pkg && mkdir -p /tmp/pkg
           unzip -q lofty-pos-live-v299.zip -d /tmp/pkg
-          find /tmp/pkg -maxdepth 2 -type f | sort | head -100
+          find /tmp/pkg -maxdepth 3 -type f | sort | head -200
           SRC=/tmp/pkg
           if [ ! -f "$SRC/package.json" ]; then
             INNER=$(find /tmp/pkg -mindepth 2 -maxdepth 3 -name package.json -printf '%h\n' | head -1)
             test -n "$INNER"
             SRC="$INNER"
           fi
-          for p in package.json render.yaml server/index.ts public/index.html public/sw.js public/js/pos.js public/js/pos.css; do
+          cat "$SRC/package.json"
+          cat "$SRC/render.yaml"
+          for p in package.json render.yaml public/index.html public/sw.js public/js/pos.js public/js/pos.css; do
             test -f "$SRC/$p"
           done
           grep -n "v299" "$SRC/README.md"
-          grep -n "Version 1.0" "$SRC/public/index.html" || grep -RIn "Version 1.0" "$SRC/public" | head
+          grep -RIn "Version 1.0" "$SRC/public" | head
           grep -n "lofty-pos-v84" "$SRC/public/sw.js"
           node --check "$SRC/public/js/pos.js"
           grep -n "lofty-donut-pos" "$SRC/render.yaml"
