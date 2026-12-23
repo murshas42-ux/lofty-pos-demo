@@ -1,3 +1,10 @@
+v300 (2026-12-23, user: "Update kr ab purany link ko"):
+top blur/fade strip removed, no pull-to-refresh/overscroll
+bounce, full-screen phone+PC, refresh only Sync button,
+Accounts header "Accounts Dashboard", purana Owner/Manager
+dashboard unchanged. Menu 149/18, zero data preserved,
+no demo reseed. Service worker v85.
+
 v299 (2026-12-23, user: "Update kr dy ab"): preview wala
 saara kaam live link ke liye — compact drawer, My Profile
 compact, Storage + select delete + backup PDF, SUPPORT ke
