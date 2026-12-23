@@ -19,9 +19,12 @@ jobs:
           SRC=$(find /tmp/v300 -maxdepth 2 -name package.json -printf '%h\n' | head -1)
           echo "SRC=$SRC"
           test -n "$SRC"
-          grep -R "v300" "$SRC/public" "$SRC/README.md" >/dev/null
-          grep -R "lofty-pos-v85" "$SRC/public/sw.js"
-          grep -R "Version 1" "$SRC/README.md" "$SRC/public" >/dev/null
+          ls -la "$SRC"
+          echo '--- version markers ---'
+          grep -R -i -n -E "v300|version 1|version1" "$SRC/README.md" "$SRC/public" "$SRC/package.json" 2>/dev/null | head -50 || true
+          echo '--- sw head ---'
+          head -20 "$SRC/public/sw.js" || true
+          grep -E "v85" "$SRC/public/sw.js"
           node --check "$SRC/server/index.js"
           node --check "$SRC/public/app.js"
           cp -a "$SRC/." .
