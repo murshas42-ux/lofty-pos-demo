@@ -1,0 +1,41 @@
+name: Deploy Lofty POS v299
+on: push
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack and verify v299
+        run: |
+          set -euxo pipefail
+          test -f lofty-pos-live-v299.zip
+          rm -rf /tmp/pkg && mkdir -p /tmp/pkg
+          unzip -q lofty-pos-live-v299.zip -d /tmp/pkg
+          find /tmp/pkg -maxdepth 2 -type f | sort | head -100
+          SRC=/tmp/pkg
+          if [ ! -f "$SRC/package.json" ]; then
+            INNER=$(find /tmp/pkg -mindepth 2 -maxdepth 3 -name package.json -printf '%h\n' | head -1)
+            test -n "$INNER"
+            SRC="$INNER"
+          fi
+          for p in package.json render.yaml server/index.ts public/index.html public/sw.js public/js/pos.js public/js/pos.css; do
+            test -f "$SRC/$p"
+          done
+          grep -n "v299" "$SRC/README.md"
+          grep -n "Version 1.0" "$SRC/public/index.html" || grep -RIn "Version 1.0" "$SRC/public" | head
+          grep -n "lofty-pos-v84" "$SRC/public/sw.js"
+          node --check "$SRC/public/js/pos.js"
+          grep -n "lofty-donut-pos" "$SRC/render.yaml"
+          rsync -a --delete --exclude '.git/' --exclude '.github/' "$SRC/" ./
+          rm -f lofty-pos-live-v299.zip .github/workflows/deploy-v299.yml
+          ls -la
+      - name: Commit unpacked app
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Deploy Lofty POS v299" || echo "No changes"
+          git push
