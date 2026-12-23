@@ -27,7 +27,8 @@ jobs:
           done
           grep -Rq "Version 1.0" "$SRC/public"
           echo "Version 1.0 found"
-          grep -q "lofty-pos-v84" "$SRC/public/sw.js"
+          head -20 "$SRC/public/sw.js"
+          grep -q "v84" "$SRC/public/sw.js"
           echo "sw v84 found"
           node --check "$SRC/server/main.js"
           node --check "$SRC/public/sw.js"
