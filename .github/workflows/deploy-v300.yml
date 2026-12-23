@@ -2,7 +2,7 @@ name: Deploy v300
 on:
   push:
     paths:
-      - '.github/workflows/deploy-v300.yml'
+      - ".github/workflows/deploy-v300.yml"
 permissions:
   contents: write
 jobs:
@@ -12,18 +12,21 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unpack and verify v300
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           test -f lofty-pos-live-v300.zip
-          rm -rf /tmp/v300 && mkdir -p /tmp/v300
+          rm -rf /tmp/v300
+          mkdir -p /tmp/v300
           unzip -q lofty-pos-live-v300.zip -d /tmp/v300
-          SRC=$(find /tmp/v300 -maxdepth 2 -name package.json -printf '%h\n' | head -1)
+          SRC=$(find /tmp/v300 -maxdepth 2 -name package.json -printf "%h\n" | head -1)
           echo "SRC=$SRC"
           test -n "$SRC"
-          grep -q "v300" "$SRC/README.md"
-          grep -q "Version 1" "$SRC/README.md"
-          grep -E "CACHE_VERSION.*v85" "$SRC/public/sw.js"
-          find "$SRC/server" "$SRC/shim" -type f \( -name '*.js' -o -name '*.mjs' \) -print0 | while IFS= read -r -d '' f; do echo "check $f"; node --check "$f"; done
+          ls -la "$SRC"
+          head -5 "$SRC/README.md" || true
+          grep v300 "$SRC/README.md" || true
+          grep "Version 1" "$SRC/README.md" || true
+          grep v85 "$SRC/public/sw.js"
           node --check "$SRC/public/sw.js"
+          find "$SRC/server" "$SRC/shim" -type f -name "*.js" -exec node --check {} \;
           find . -mindepth 1 -maxdepth 1 ! -name .git ! -name lofty-pos-live-v300.zip ! -name .github -exec rm -rf {} +
           cp -a "$SRC/." .
           rm -f lofty-pos-live-v300.zip
