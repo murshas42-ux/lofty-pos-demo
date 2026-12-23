@@ -19,17 +19,14 @@ jobs:
           SRC=$(find /tmp/v300 -maxdepth 2 -name package.json -printf '%h\n' | head -1)
           echo "SRC=$SRC"
           test -n "$SRC"
-          ls -la "$SRC"
-          echo '--- version markers ---'
-          grep -R -i -n -E "v300|version 1|version1" "$SRC/README.md" "$SRC/public" "$SRC/package.json" 2>/dev/null | head -50 || true
-          echo '--- sw head ---'
-          head -20 "$SRC/public/sw.js" || true
-          grep -E "v85" "$SRC/public/sw.js"
-          node --check "$SRC/server/index.js"
-          node --check "$SRC/public/app.js"
+          grep -q "v300" "$SRC/README.md"
+          grep -q "Version 1" "$SRC/README.md"
+          grep -E "CACHE_VERSION.*v85" "$SRC/public/sw.js"
+          find "$SRC/server" "$SRC/shim" -type f \( -name '*.js' -o -name '*.mjs' \) -print0 | while IFS= read -r -d '' f; do echo "check $f"; node --check "$f"; done
+          node --check "$SRC/public/sw.js"
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name lofty-pos-live-v300.zip ! -name .github -exec rm -rf {} +
           cp -a "$SRC/." .
           rm -f lofty-pos-live-v300.zip
-          rm -f lofty-pos-live-v299.zip
           rm -rf .github
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
